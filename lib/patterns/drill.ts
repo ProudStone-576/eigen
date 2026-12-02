@@ -310,7 +310,12 @@ export function nearMissCount(accuracy: number | null | undefined): number {
 const MAX_MIXUPS = 3;
 const MAX_DUE = 6;
 const MAX_BUILDING = 8;
-const NEW_PER_DRILL = 5;
+/** New patterns per drill once a few are in play, and how many a first drill starts with. */
+const NEW_PER_DRILL = 2;
+const FIRST_FOCUS = 6;
+/** Tries per focus pattern in one drill, and items kept for variety. */
+const MAX_TRIES = 3;
+const VARIETY = 3;
 const CONTRAST_PER_DRILL = 2;
 /** Problems that never name the pattern, per drill. */
 export const APPLY_PER_DRILL = 2;
@@ -438,11 +443,15 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
     if (a && b) out.push({ kind: "c", a, b });
   }
 
-  // 7. A few new ones.
-  for (const id of byStatus((p) => p.status === "UNKNOWN").slice(0, NEW_PER_DRILL)) spot(id);
+  // 7. New patterns, a few at a time so each gets several tries today (six on a student's very first drill).
+  const metCount = byStatus((p) => p.status !== "UNKNOWN").length;
+  const newCount = metCount >= 4 ? NEW_PER_DRILL : Math.max(NEW_PER_DRILL, FIRST_FOCUS - metCount);
+  const newOnes = byStatus((p) => p.status === "UNKNOWN").slice(0, newCount);
+  for (const id of newOnes) spot(id);
 
-  // 8. Fill with variety, one example per pattern per pass: patterns met before first (to keep them fresh), then new ones.
-  const seenFirst = [...byStatus((p) => p.status !== "UNKNOWN"), ...byStatus((p) => p.status === "UNKNOWN")];
+  // 8. Repeat today's focus patterns in fresh examples, two or three tries each: depth beats breadth for
+  // automaticity. Then a little variety from patterns already automatic, for contrast; only then anything else.
+  const leadCount = (id: string) => out.filter((s) => leadOf(s) === id).length;
   const present = (id: string) =>
     out.some((s) =>
       s.kind === "c"
@@ -453,10 +462,33 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
             ? s.pattern.id === id
             : patternOfSingle(s) === id,
     );
+  const focus = [
+    ...new Set([
+      ...byStatus((p) => p.status === "MISCONCEPTION").slice(0, MAX_MIXUPS),
+      ...byStatus((p) => isPatternDue(p, input.now)).slice(0, MAX_DUE),
+      ...building.slice(0, MAX_BUILDING),
+      ...newOnes,
+    ]),
+  ];
+  for (let pass = 0; pass < MAX_TRIES && out.length < size; pass++) {
+    for (const id of focus) {
+      if (out.length >= size) break;
+      if (leadCount(id) <= pass) spot(id);
+    }
+  }
+  let variety = 0;
+  for (const id of byStatus((p) => p.status === "SOLID")) {
+    if (out.length >= size || variety >= VARIETY) break;
+    if (present(id)) continue;
+    spot(id);
+    variety++;
+  }
+  // Still short (few patterns in play): widen, one example per pattern per pass.
+  const seenFirst = [...byStatus((p) => p.status !== "UNKNOWN"), ...byStatus((p) => p.status === "UNKNOWN")];
   for (let pass = 0; pass < 4 && out.length < size; pass++) {
     for (const id of seenFirst) {
       if (out.length >= size) break;
-      if (pass === 0 && present(id)) continue; // first pass: patterns not in today's drill yet
+      if (pass === 0 && present(id)) continue;
       spot(id);
     }
   }
@@ -466,8 +498,8 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   const after = new Map<Source, Source>();
   for (const id of byStatus((p) => p.status === "MISCONCEPTION")) {
     const pair = kept.find((s) => s.kind === "c" && patternOfSingle(s.a) !== patternOfSingle(s.b) && (patternOfSingle(s.a) === id || patternOfSingle(s.b) === id));
-    const alone = kept.find((s) => s.kind !== "c" && s.kind !== "x" && s.kind !== "a" && patternOfSingle(s) === id);
-    if (pair && alone) after.set(alone, pair);
+    if (!pair) continue;
+    for (const alone of kept.filter((s) => s.kind !== "c" && s.kind !== "x" && s.kind !== "a" && patternOfSingle(s) === id)) after.set(alone, pair);
   }
   const spaced = spaceOut(kept, r, after);
   return spaced.map((s) => render(s, seed));
@@ -485,12 +517,15 @@ function spaceOut(items: Source[], r: () => number, after = new Map<Source, Sour
     const count = new Map<string, number>();
     for (const s of left) count.set(leadOf(s), (count.get(leadOf(s)) ?? 0) + 1);
     const prev = out.length ? leadOf(out[out.length - 1]) : null;
+    // Items that others wait for go first, so the waiting ones have room to spread out.
+    const awaited = new Set(after.values());
+    const weight = (s: Source) => count.get(leadOf(s))! + (awaited.has(s) ? 100 : 0);
     let best = -1;
     left.forEach((s, i) => {
       if (leadOf(s) === prev) return;
       const waitFor = after.get(s);
       if (waitFor && !out.includes(waitFor)) return;
-      if (best < 0 || count.get(leadOf(s))! > count.get(leadOf(left[best]))!) best = i;
+      if (best < 0 || weight(s) > weight(left[best])) best = i;
     });
     out.push(left.splice(best < 0 ? 0 : best, 1)[0]);
   }

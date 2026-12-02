@@ -39,7 +39,7 @@ comes back later in the same drill), and explanations for wrong picks.
 8. **[Done, exam-date part] Review schedule knows the exam date** (Moderate). Still to do: fit an adaptive (FSRS-style) model once enough attempts are logged. Best gap is ~20–40% of time-to-test for near
    exams, ~5–10% for far ones. Cap intervals by the student's exam date. Log accuracy + response time
    per attempt and later fit an adaptive model (FSRS-style) instead of fixed doubling.
-9. **Fewer patterns per day, more tries each** (Early). 20 items across 35 patterns is ~0.6 tries per
+9. **[Done] Fewer patterns per day, more tries each** (Early). 20 items across 35 patterns is ~0.6 tries per
    pattern per day. Focus each day on fewer patterns. Introduce about 1–2 new patterns a day.
 10. **Pictures alongside text** (Moderate). Graphs/diagrams for visual patterns (exponential curve,
     bell, U-shape, flat top, symmetry, shadow, balance). Ask students to match picture to text.

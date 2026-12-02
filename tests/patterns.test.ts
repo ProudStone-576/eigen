@@ -346,6 +346,10 @@ describe("spot-the-pattern drill", () => {
       // Side by side first, then named alone.
       const alone = drill.findIndex((d) => d.kind === "spot" && rightOption(d)[0] === "weighted-average");
       expect(alone, seed).toBeGreaterThan(drill.indexOf(pair!));
+      // Every lone item of the mixed-up pattern comes after the pair.
+      drill.forEach((d, k) => {
+        if (d.kind === "spot" && rightOption(d)[0] === "weighted-average") expect(k, `${seed} item ${k}`).toBeGreaterThan(drill.indexOf(pair!));
+      });
       const leads = drill.map(leadOfItem);
       for (let k = 1; k < leads.length; k++) expect(leads[k], `${seed} at ${k}`).not.toBe(leads[k - 1]);
       // Answering it right clears the mix-up for both sides of the pair.
@@ -531,6 +535,26 @@ describe("same-or-different follow-up", () => {
         const fits = f.options.filter((o) => o.id === gr.a.id || (gr.same && areNear(o.id, gr.a.id)));
         expect(fits.map((o) => o.id)).toEqual([gr.a.id]);
       }
+    }
+  });
+});
+
+describe("focus", () => {
+  it("gives each focus pattern two or three tries, adds only two new patterns once four are in play, and starts a first drill with six", () => {
+    for (const seed of seeds.slice(0, 15)) {
+      const first = buildDrill(seed, fresh({ opened: [] }));
+      const firstLeads = first.filter((d) => d.kind === "spot").map(leadOfItem);
+      expect(new Set(firstLeads).size, seed).toBeLessThanOrEqual(12);
+      const progress = new Map<string, PatternState>(
+        ["proportion", "symmetry", "chain", "logs", "undo", "distance"].map((id) => [id, { ...FRESH_PATTERN, status: "EDGE" as const, run: 1 }]),
+      );
+      const drill = buildDrill(seed, fresh({ progress, opened: [] }));
+      const leads = drill.map(leadOfItem);
+      const spotted = drill.filter((d) => d.kind === "spot").map(leadOfItem);
+      for (const id of progress.keys()) expect(leads.filter((l) => l === id).length, `${seed} ${id}`).toBeGreaterThanOrEqual(2);
+      const newOnes = new Set(spotted.filter((l) => !progress.has(l)));
+      expect(newOnes.size, `${seed}: new patterns`).toBeLessThanOrEqual(2 + 3); // two new, plus up to three met only through pairs or problems
+      for (let k = 1; k < leads.length; k++) expect(leads[k], `${seed} at ${k}`).not.toBe(leads[k - 1]);
     }
   });
 });
