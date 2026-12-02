@@ -50,7 +50,7 @@ const median = (xs: number[]) => {
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** The answer the item was about, for summaries. */
-const leadOf = (a: Answer) => (a.result.grade.kind === "spot" ? a.result.grade.answer : a.result.grade.a);
+const leadOf = (a: Answer) => (a.result.grade.kind === "compare" ? a.result.grade.a : a.result.grade.answer);
 
 export function SpotDrill({ quickMs }: { quickMs: number }) {
   const [day] = useState(localDay);
@@ -64,6 +64,8 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shownAt = useRef(0);
+  const [typed, setTyped] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
   const nextBtn = useRef<HTMLButtonElement>(null);
   const recorded = useRef<SpotItem[] | null>(null);
   /** Items added after a miss ("another look"), so they can be labelled and capped. */
@@ -99,7 +101,12 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
       setPending(true);
       const r = await gradeSpotAnswer({ itemId: item.id, optionId, ms, timeZone: timeZone() });
       setPending(false);
-      if ("error" in r) return setError(r.error);
+      if ("error" in r) {
+        // A typed answer that isn't a number: say so and let them try again, without losing the drill.
+        if (item.kind === "apply" && item.input === "number") return setInputError(r.error);
+        return setError(r.error);
+      }
+      setInputError(null);
       const a = { item, chosen: optionId, ms, result: r };
       setCurrent(a);
       setAnswers((xs) => [...xs, a]);
@@ -114,6 +121,8 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   );
 
   const next = useCallback(() => {
+    setTyped("");
+    setInputError(null);
     setCurrent(null);
     setI((k) => k + 1);
   }, []);
@@ -205,10 +214,39 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
       ) : (
         <MathText as="div" text={it.prompt} className="min-h-[4.5rem] font-serif text-xl leading-relaxed" />
       )}
-      <p className="text-sm text-[var(--muted)]">{it.kind === "compare" ? "Is the pattern underneath the same?" : "Which big pattern is this?"}</p>
+      <p className="text-sm text-[var(--muted)]">
+        {it.kind === "compare" ? "Is the pattern underneath the same?" : it.kind === "apply" ? (it.input === "number" ? "Work it out and type your answer." : "Pick the best answer.") : "Which big pattern is this?"}
+      </p>
+      {it.kind === "apply" && it.input === "number" ? (
+        <form
+          className="flex flex-wrap items-start gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed.trim()) pick(typed.trim());
+          }}
+        >
+          <input
+            value={current ? current.chosen : typed}
+            onChange={(e) => setTyped(e.target.value)}
+            disabled={!!current || pending}
+            inputMode="decimal"
+            autoComplete="off"
+            aria-label="Your answer"
+            placeholder="e.g. 12, 2.5 or 5/12"
+            className={`field w-48 font-mono text-lg ${g ? (g.correct ? "border-[var(--solid)]" : "border-[var(--mis)]") : ""}`}
+            autoFocus
+          />
+          {!current && (
+            <button type="submit" className="btn" disabled={pending || !typed.trim()}>
+              Check
+            </button>
+          )}
+          {inputError && <p className="w-full text-sm text-[var(--mis)]">{inputError}</p>}
+        </form>
+      ) : (
       <div className="grid gap-2 sm:grid-cols-2">
         {it.options.map((o, k) => {
-          const right = g && (g.kind === "spot" ? o.id === g.answer.id : (o.id === "same") === g.same);
+          const right = g && (g.kind === "spot" ? o.id === g.answer.id : g.kind === "apply" ? o.name === g.show : (o.id === "same") === g.same);
           const state = !g ? "" : right ? "opt-right" : o.id === current!.chosen ? "opt-wrong" : "opt-dim";
           return (
             <button key={o.id} type="button" disabled={!!current || pending} onClick={() => pick(o.id)} className={`option ${state}`}>
@@ -218,9 +256,24 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
           );
         })}
       </div>
+      )}
       {g && (
         <div className={`feedback ${g.correct ? "feedback-ok" : "feedback-bad"}`}>
-          {g.kind === "spot" ? (
+          {g.kind === "apply" ? (
+            <>
+              <p className="font-semibold">
+                {g.correct ? "Right" : "Not quite"}: {g.show}
+              </p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-sm">
+                {g.steps.map((st, k) => (
+                  <li key={k}>{st}</li>
+                ))}
+              </ol>
+              <p className="mt-2 text-sm">
+                <span className="font-semibold">The pattern underneath: {g.answer.name}.</span> {g.answer.idea}
+              </p>
+            </>
+          ) : g.kind === "spot" ? (
             <>
               <p className="font-semibold">
                 {g.correct ? "Yes" : "Not quite"}: {g.answer.name} <span className="font-normal text-[var(--muted)]">· {secs(current!.ms)}</span>
@@ -284,6 +337,7 @@ function Updates({ updates }: { updates: PatternUpdate[] }) {
 function Results({ answers, quickMs, stored, onAgain, starting }: { answers: Answer[]; quickMs: number; stored: boolean; onAgain: () => void; starting: boolean }) {
   const right = answers.filter((a) => a.result.grade.correct);
   const spots = answers.filter((a) => a.result.grade.kind === "spot");
+  const problems = answers.filter((a) => a.result.grade.kind === "apply");
   const quick = spots.filter((a) => a.result.grade.correct && a.ms <= quickMs);
   const xp = answers.reduce((k, a) => k + a.result.xpGained, 0);
   const updates = answers.flatMap((a) => a.result.updates);
@@ -305,6 +359,7 @@ function Results({ answers, quickMs, stored, onAgain, starting }: { answers: Ans
         </p>
         <p className="mt-1 text-[var(--muted)]">
           {quick.length} of {spots.length} named automatically (right in under {quickMs / 1000} s) · typical time {secs(median(answers.map((a) => a.ms)))}
+          {problems.length > 0 && ` · ${problems.filter((a) => a.result.grade.correct).length} of ${problems.length} problems solved`}
           {xp > 0 && ` · +${xp} XP`}
         </p>
         {!stored && <p className="mt-2 text-sm text-[var(--muted)]">Pattern progress isn&rsquo;t being saved on this site yet, so the drill can&rsquo;t adapt to you between days.</p>}

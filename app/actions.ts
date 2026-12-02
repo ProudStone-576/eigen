@@ -279,7 +279,9 @@ export type PatternTestResult = {
   right: number;
   automatic: number;
   total: number;
-  review: { prompt: string; chosen: string; answer: string; correct: boolean; ms: number; whyNot: string | null }[];
+  /** No-label problems in the test: how many were solved. */
+  problems: { right: number; total: number };
+  review: { kind: "spot" | "apply"; prompt: string; chosen: string; answer: string; correct: boolean; ms: number; whyNot: string | null; steps: string[] }[];
 };
 
 /** Hand in the monthly pattern test. Every item of this month's paper must be answered once; measurement only, no progress changes. */
@@ -299,7 +301,8 @@ export async function submitPatternTest(input: { day: string; answers: { itemId:
     if (!a) return { error: "This paper doesn't match this month's test. Reload the page." };
     const ms = Number.isFinite(a.ms) ? Math.max(0, Math.min(600_000, Number(a.ms))) : Number.POSITIVE_INFINITY;
     const g = gradeItem(item.id, String(a.optionId).slice(0, 40), ms);
-    if ("error" in g || g.grade.kind !== "spot") return { error: "An answer couldn't be read." };
+    if ("error" in g) return { error: item.kind === "apply" && item.input === "number" ? `Question ${graded.length + 1}: ${g.error}` : "An answer couldn't be read." };
+    if (g.grade.kind === "compare") return { error: "An answer couldn't be read." };
     graded.push({ item, chosen: String(a.optionId), ms, grade: g.grade });
   }
   const durationSec = Number.isFinite(input.durationSec) ? Math.max(0, Math.min(86_400, Math.round(Number(input.durationSec)))) : null;
@@ -308,21 +311,24 @@ export async function submitPatternTest(input: { day: string; answers: { itemId:
     orgId: l.orgId,
     seed,
     durationSec,
-    answers: graded.map((g) => ({ itemId: g.item.id, chosen: g.chosen, ms: g.ms, correct: g.grade.correct, patternId: g.grade.answer.id })),
+    answers: graded.map((g) => ({ itemId: g.item.id, chosen: g.chosen, ms: g.ms, correct: g.grade.correct, patternId: g.grade.answer.id, kind: g.grade.kind })),
   });
   if (saved.already) return { error: "You have already taken this month's test. The next one opens on the 1st." };
   return {
     saved: saved.saved,
-    right: graded.filter((g) => g.grade.correct).length,
-    automatic: graded.filter((g) => g.grade.correct && g.ms <= QUICK_MS).length,
-    total: graded.length,
+    right: graded.filter((g) => g.grade.kind === "spot" && g.grade.correct).length,
+    automatic: graded.filter((g) => g.grade.kind === "spot" && g.grade.correct && g.ms <= QUICK_MS).length,
+    total: graded.filter((g) => g.grade.kind === "spot").length,
+    problems: { right: graded.filter((g) => g.grade.kind === "apply" && g.grade.correct).length, total: graded.filter((g) => g.grade.kind === "apply").length },
     review: graded.map((g) => ({
+      kind: g.grade.kind === "apply" ? ("apply" as const) : ("spot" as const),
       prompt: g.item.prompt,
       chosen: g.item.options.find((o) => o.id === g.chosen)?.name ?? g.chosen,
-      answer: g.grade.answer.name,
+      answer: g.grade.kind === "apply" ? `${g.grade.show} (${g.grade.answer.name})` : g.grade.answer.name,
       correct: g.grade.correct,
       ms: Number.isFinite(g.ms) ? g.ms : 0,
-      whyNot: g.grade.whyNot,
+      whyNot: g.grade.kind === "spot" ? g.grade.whyNot : null,
+      steps: g.grade.kind === "apply" ? g.grade.steps : [],
     })),
   };
 }

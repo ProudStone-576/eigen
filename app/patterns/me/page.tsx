@@ -98,6 +98,7 @@ export default async function PatternProgressPage() {
                 <th className="num">Right</th>
                 <th className="num">Automatic</th>
                 <th className="num">Typical time</th>
+                <th className="num">Problems</th>
               </tr>
             </thead>
             <tbody>
@@ -115,6 +116,7 @@ export default async function PatternProgressPage() {
                       {prev && change !== 0 && <span className="text-[var(--muted)]"> ({change > 0 ? "+" : ""}{change})</span>}
                     </td>
                     <td className="num">{secs(t.typicalMs)}</td>
+                    <td className="num">{t.problemsTotal ? `${t.problemsRight}/${t.problemsTotal}` : "–"}</td>
                   </tr>
                 );
               })}

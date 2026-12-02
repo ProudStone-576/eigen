@@ -84,7 +84,7 @@ export async function recordDrillAnswer(args: {
       const prefix = examplePrefix(args.itemId);
       const fresh = !prefix || !(await tx.patternAttempt.findFirst({ where: { userId: args.userId, itemId: { startsWith: prefix } }, select: { id: true } }));
       const day = localDay(new Date(), safeTimeZone(args.timeZone));
-      const lead = args.grade.kind === "spot" ? args.grade.answer.id : args.grade.a.id;
+      const lead = args.grade.kind === "compare" ? args.grade.a.id : args.grade.answer.id;
       await tx.patternAttempt.create({
         data: {
           userId: args.userId,
@@ -168,7 +168,7 @@ export async function recordTransfer(args: {
   userId: string;
   orgId: string | null;
   seed: string;
-  answers: { itemId: string; chosen: string; ms: number; correct: boolean; patternId: string }[];
+  answers: { itemId: string; chosen: string; ms: number; correct: boolean; patternId: string; kind: "spot" | "apply" }[];
   durationSec: number | null;
 }): Promise<{ saved: boolean; already: boolean }> {
   return orNothing<{ saved: boolean; already: boolean }>({ saved: false, already: false }, () =>
@@ -181,7 +181,7 @@ export async function recordTransfer(args: {
           orgId: args.orgId,
           itemId: a.itemId,
           source: "transfer",
-          kind: "spot",
+          kind: a.kind,
           patternId: a.patternId,
           chosen: a.chosen,
           correct: a.correct,

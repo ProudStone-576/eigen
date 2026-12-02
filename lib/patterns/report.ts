@@ -30,12 +30,13 @@ export type DrillAnswer = {
   retry?: SpotItem | null;
 };
 
-type Recorded = { saved: boolean; repeat: boolean; fresh?: boolean; changes: { pattern: string; before: PatternState; after: PatternState; kind: "spot" | "compare" | "wild" }[]; xpGained: number };
+type Recorded = { saved: boolean; repeat: boolean; fresh?: boolean; changes: { pattern: string; before: PatternState; after: PatternState; kind: "spot" | "compare" | "apply" | "wild" }[]; xpGained: number };
 
 const name = (id: string | null) => (id && patternById.get(id)?.name) || "another pattern";
 const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
-export function updateMessage(before: PatternState, after: PatternState, needSubjects: number, kind: "spot" | "compare" | "wild" = "spot", fresh = true): string {
+export function updateMessage(before: PatternState, after: PatternState, needSubjects: number, kind: "spot" | "compare" | "apply" | "wild" = "spot", fresh = true): string {
+  if (after === before) return ""; // nothing changed: nothing to say
   const items = itemsIn(after.automaticIn).length;
   const subjects = subjectsIn(after.automaticIn).length;
   if (before.status === "MISCONCEPTION" && after.status !== "MISCONCEPTION") return `Mix-up cleared: you told it apart from ${name(before.confusedWith).toLowerCase()}.`;
@@ -56,6 +57,7 @@ export function updateMessage(before: PatternState, after: PatternState, needSub
     return "Missed, so automatic starts again from here. It will come back soon.";
   }
   if (kind === "compare") return before.status === "UNKNOWN" ? "Met for the first time, in a pair." : "Right. Naming it alone, fast, is what makes it automatic.";
+  if (kind === "apply") return before.status === "UNKNOWN" ? "Met for the first time, in a problem." : "Solved without being told the pattern: that is the skill exams test.";
   if (kind === "wild") return "Your real-life example counts towards automatic.";
   if (items > itemsIn(before.automaticIn).length) {
     if (items >= ITEMS_FOR_AUTOMATIC && subjects >= needSubjects && daysIn(after.automaticIn) < DAYS_FOR_AUTOMATIC)
@@ -82,7 +84,7 @@ export function describeChanges(recorded: Recorded, opened: string[], realLife: 
       message: updateMessage(before, after, needSubjects, kind, recorded.fresh ?? true),
     };
   });
-  return { saved: !recorded.repeat, xpGained: recorded.xpGained, updates };
+  return { saved: !recorded.repeat, xpGained: recorded.xpGained, updates: updates.filter((u) => u.message) };
 }
 
 // ---------- the progress page ----------
@@ -114,21 +116,28 @@ export function patternStats(rows: AttemptRow[]): Map<string, PatternStats> {
   return out;
 }
 
-export type TransferResult = { seed: string; at: Date; right: number; automatic: number; total: number; typicalMs: number | null };
+export type TransferResult = { seed: string; at: Date; right: number; automatic: number; total: number; typicalMs: number | null; problemsRight: number; problemsTotal: number };
 
 /** Each monthly test taken, oldest first: right, right-and-fast, typical time. */
 export function transferResults(rows: AttemptRow[]): TransferResult[] {
   const bySeed = new Map<string, AttemptRow[]>();
   for (const r of rows) if (r.source === "transfer") bySeed.set(r.itemId.split("~").pop()!, [...(bySeed.get(r.itemId.split("~").pop()!) ?? []), r]);
   return [...bySeed.entries()]
-    .map(([seed, rs]) => ({
-      seed,
-      at: rs.reduce((d, r) => (r.createdAt < d ? r.createdAt : d), rs[0].createdAt),
-      right: rs.filter((r) => r.correct).length,
-      automatic: rs.filter((r) => r.correct && r.ms !== null && r.ms <= QUICK_MS).length,
-      total: rs.length,
-      typicalMs: medianOf(rs.filter((r) => r.ms !== null).map((r) => r.ms!)),
-    }))
+    .map(([seed, all]) => {
+      // Naming items and no-label problems are reported separately; speed only means something for naming.
+      const rs = all.filter((r) => r.kind !== "apply");
+      const problems = all.filter((r) => r.kind === "apply");
+      return {
+        seed,
+        at: all.reduce((d, r) => (r.createdAt < d ? r.createdAt : d), all[0].createdAt),
+        right: rs.filter((r) => r.correct).length,
+        automatic: rs.filter((r) => r.correct && r.ms !== null && r.ms <= QUICK_MS).length,
+        total: rs.length,
+        typicalMs: medianOf(rs.filter((r) => r.ms !== null).map((r) => r.ms!)),
+        problemsRight: problems.filter((r) => r.correct).length,
+        problemsTotal: problems.length,
+      };
+    })
     .sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 

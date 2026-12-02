@@ -17,6 +17,7 @@ import { sectionNumber } from "@/lib/content/numbering";
 import { areNear, patternById, PATTERNS, type Pattern } from "./catalogue";
 import { hash, rng, shuffle } from "./random";
 import { generate, TEMPLATES, VARIANTS } from "./generators";
+import { checkNumber, makeProblem, PROBLEM_VARIANTS, PROBLEMS } from "./problems";
 import { CONTRAST_PAIRS } from "./contrast";
 import { FRESH_PATTERN, isPatternDue, itemsIn, subjectsIn, type PatternEvent, type PatternState } from "./rules";
 import { patternsOf, PATTERN_TAGS } from "./tags";
@@ -33,7 +34,10 @@ export const REAL_LIFE = "Real life";
 
 export type SpotItem = {
   id: string;
-  kind: "spot" | "compare";
+  /** spot: name the pattern. compare: same or different? apply: a problem that never names the pattern. */
+  kind: "spot" | "compare" | "apply";
+  /** For an apply item: type a number, or pick one of the options. */
+  input?: "number" | "choice";
   /** "Everyday", "Same or different?" or the section it comes from. */
   source: string;
   prompt: string;
@@ -65,7 +69,17 @@ export type CompareGrade = {
   why: string;
 };
 
-export type ItemGrade = SpotGrade | CompareGrade;
+export type ApplyGrade = {
+  kind: "apply";
+  correct: boolean;
+  /** The pattern underneath, revealed only now. */
+  answer: PatternRef;
+  /** The right answer as shown, and the worked steps. */
+  show: string;
+  steps: string[];
+};
+
+export type ItemGrade = SpotGrade | CompareGrade | ApplyGrade;
 
 /** What a graded answer means for the student's patterns: one event per pattern it touches. */
 export type Effect = { pattern: string; event: PatternEvent };
@@ -85,7 +99,7 @@ type Single =
   | { kind: "g"; pattern: Pattern; template: number; variant: number }
   | { kind: "s"; nodeId: string }
   | { kind: "t"; pattern: Pattern; example: number };
-type Source = Single | { kind: "c"; a: Single; b: Single } | { kind: "x"; pair: number };
+type Source = Single | { kind: "c"; a: Single; b: Single } | { kind: "x"; pair: number } | { kind: "a"; pattern: Pattern; template: number; variant: number };
 
 const trackOf = new Map(course.units.flatMap((u) => u.nodes.map((n) => [n.id, u.track] as const)));
 
@@ -122,7 +136,7 @@ export function examplePrefix(itemId: string): string | null {
 }
 
 /** The pattern a whole item is mainly about (for spacing items apart). */
-const leadOf = (s: Source): string => (s.kind === "c" ? patternOfSingle(s.a) : s.kind === "x" ? CONTRAST_PAIRS[s.pair].a.pattern : patternOfSingle(s));
+const leadOf = (s: Source): string => (s.kind === "c" ? patternOfSingle(s.a) : s.kind === "x" ? CONTRAST_PAIRS[s.pair].a.pattern : s.kind === "a" ? s.pattern.id : patternOfSingle(s));
 
 function parseSingle(key: string): Single | null {
   const p = key.split(".");
@@ -155,6 +169,8 @@ function idOf(s: Source, seed: string): string {
       return `spot~c~${keyOf(s.a)}~${keyOf(s.b)}~${seed}`;
     case "x":
       return `spot~x~${s.pair}~${seed}`;
+    case "a":
+      return `spot~a~${s.pattern.id}~${s.template}~${s.variant}~${seed}`;
   }
 }
 
@@ -179,6 +195,11 @@ function parse(id: string): { source: Source; seed: string } | null {
     // Pairs come from the drill bank and sections only, and two different examples.
     if (!a || !b || a.kind === "t" || b.kind === "t" || keyOf(a) === keyOf(b)) return null;
     return { source: { kind: "c", a, b }, seed: p[4] };
+  }
+  if (p[1] === "a" && p.length === 6) {
+    const pattern = patternById.get(p[2]);
+    const [template, variant] = [Number(p[3]), Number(p[4])];
+    return pattern && makeProblem(pattern.id, template, variant) ? { source: { kind: "a", pattern, template, variant }, seed: p[5] } : null;
   }
   if (p[1] === "x" && p.length === 4) {
     const pair = Number(p[2]);
@@ -208,8 +229,19 @@ function firstSentence(text: string): string {
   return (m ? m[0] : text).trim();
 }
 
+const LETTERS = ["a", "b", "c", "d"] as const;
+
+/** The option order for a choice problem: a shuffle of the four, fixed by the item id. Index 0 is the right answer. */
+const choiceOrder = (id: string) => shuffle([0, 1, 2, 3], rng(`order~${id}`));
+
 function render(s: Source, seed: string): SpotItem {
   const id = idOf(s, seed);
+  if (s.kind === "a") {
+    const p = makeProblem(s.pattern.id, s.template, s.variant)!;
+    if (p.input === "number") return { id, kind: "apply", input: "number", source: "Problem", prompt: p.prompt, options: [] };
+    const order = choiceOrder(id);
+    return { id, kind: "apply", input: "choice", source: "Problem", prompt: p.prompt, options: order.map((k, i) => ({ id: LETTERS[i], name: p.options[k] })) };
+  }
   if (s.kind === "c" || s.kind === "x") {
     const [a, b] = s.kind === "c" ? [textOf(s.a), textOf(s.b)] : [CONTRAST_PAIRS[s.pair].a.text, CONTRAST_PAIRS[s.pair].b.text];
     return { id, kind: "compare", source: "Same or different?", prompt: a, promptB: b, options: COMPARE_OPTIONS };
@@ -236,6 +268,10 @@ const MAX_DUE = 6;
 const MAX_BUILDING = 8;
 const NEW_PER_DRILL = 5;
 const CONTRAST_PER_DRILL = 2;
+/** Problems that never name the pattern, per drill. */
+export const APPLY_PER_DRILL = 2;
+/** No-label problems added to the monthly test. */
+export const TRANSFER_APPLY = 4;
 const SAME_PAIRS_PER_DRILL = 1;
 
 /** Every example that can be used for a pattern in the drill: its everyday examples and opened sections where it is the main pattern. */
@@ -321,7 +357,17 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   });
   for (const pair of pairs.slice(0, CONTRAST_PER_DRILL)) out.push({ kind: "x", pair });
 
-  // 3. Reviews that are due.
+  // 3. Problems that never name the pattern, for patterns the student already recognises (you apply what you can see).
+  const known = [...byStatus((p) => p.status === "LANDED" || p.status === "SOLID"), ...byStatus((p) => p.status === "EDGE"), ...ids];
+  const applied = new Set<string>();
+  for (const id of known) {
+    if (applied.size >= APPLY_PER_DRILL) break;
+    if (applied.has(id) || !PROBLEMS[id]?.length) continue;
+    applied.add(id);
+    out.push(problemFor(id, r));
+  }
+
+  // 4. Reviews that are due.
   for (const id of byStatus((p) => isPatternDue(p, input.now)).slice(0, MAX_DUE)) spot(id);
 
   // 4. Patterns still being learned, the least automatic first; then one of them also as a same-pattern pair.
@@ -339,7 +385,15 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   // 6. Fill with variety, one example per pattern per pass: patterns met before first (to keep them fresh), then new ones.
   const seenFirst = [...byStatus((p) => p.status !== "UNKNOWN"), ...byStatus((p) => p.status === "UNKNOWN")];
   const present = (id: string) =>
-    out.some((s) => (s.kind === "c" ? patternOfSingle(s.a) === id || patternOfSingle(s.b) === id : s.kind === "x" ? CONTRAST_PAIRS[s.pair].a.pattern === id || CONTRAST_PAIRS[s.pair].b.pattern === id : patternOfSingle(s) === id));
+    out.some((s) =>
+      s.kind === "c"
+        ? patternOfSingle(s.a) === id || patternOfSingle(s.b) === id
+        : s.kind === "x"
+          ? CONTRAST_PAIRS[s.pair].a.pattern === id || CONTRAST_PAIRS[s.pair].b.pattern === id
+          : s.kind === "a"
+            ? s.pattern.id === id
+            : patternOfSingle(s) === id,
+    );
   for (let pass = 0; pass < 4 && out.length < size; pass++) {
     for (const id of seenFirst) {
       if (out.length >= size) break;
@@ -353,7 +407,7 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   const after = new Map<Source, Source>();
   for (const id of byStatus((p) => p.status === "MISCONCEPTION")) {
     const pair = kept.find((s) => s.kind === "c" && patternOfSingle(s.a) !== patternOfSingle(s.b) && (patternOfSingle(s.a) === id || patternOfSingle(s.b) === id));
-    const alone = kept.find((s) => s.kind !== "c" && s.kind !== "x" && patternOfSingle(s) === id);
+    const alone = kept.find((s) => s.kind !== "c" && s.kind !== "x" && s.kind !== "a" && patternOfSingle(s) === id);
     if (pair && alone) after.set(alone, pair);
   }
   const spaced = spaceOut(kept, r, after);
@@ -389,9 +443,18 @@ function spaceOut(items: Source[], r: () => number, after = new Map<Source, Sour
 /** The monthly transfer test: one held-back example for each of 20 patterns, none ever seen in the drill. */
 export function buildTransferTest(seed: string, size = TRANSFER_SIZE): SpotItem[] {
   const r = rng(`transfer~${seed}`);
-  return shuffle(PATTERNS, r)
-    .slice(0, size)
-    .map((pattern) => render({ kind: "t", pattern, example: Math.floor(r() * TRANSFER_EXAMPLES[pattern.id].length) }, seed));
+  const order = shuffle(PATTERNS, r);
+  const named = order.slice(0, size).map((pattern) => render({ kind: "t", pattern, example: Math.floor(r() * TRANSFER_EXAMPLES[pattern.id].length) }, seed));
+  // No-label problems at the end, for patterns not already in the named part where possible.
+  const rest = [...order.slice(size), ...order.slice(0, size)].filter((p) => PROBLEMS[p.id]?.length);
+  const problems = rest.slice(0, TRANSFER_APPLY).map((p) => render(problemFor(p.id, r), seed));
+  return [...named, ...problems];
+}
+
+/** A problem for a pattern: a random template and variant. */
+function problemFor(patternId: string, r: () => number): Source {
+  const pattern = patternById.get(patternId)!;
+  return { kind: "a", pattern, template: Math.floor(r() * PROBLEMS[patternId].length), variant: Math.floor(r() * PROBLEM_VARIANTS) };
 }
 
 /** The calendar month of a local day, "YYYY-MM": one transfer test each. */
@@ -433,6 +496,28 @@ export function gradeItem(itemId: string, optionId: string, ms: number): Graded 
   if (!parsed) return { error: "That question couldn't be found." };
   const { source, seed } = parsed;
   const id = idOf(source, seed);
+
+  if (source.kind === "a") {
+    const p = makeProblem(source.pattern.id, source.template, source.variant)!;
+    let correct: boolean;
+    let show: string;
+    if (p.input === "number") {
+      const ok = checkNumber(p, optionId);
+      if (ok === null) return { error: "Type a number, like 12, 2.5 or 5/12." };
+      correct = ok;
+      show = p.show;
+    } else {
+      const at = LETTERS.indexOf(optionId as (typeof LETTERS)[number]);
+      if (at < 0) return { error: "That answer couldn't be read." };
+      correct = choiceOrder(id)[at] === 0;
+      show = p.options[0];
+    }
+    return {
+      grade: { kind: "apply", correct, answer: ref(source.pattern.id), show, steps: p.steps },
+      effects: [{ pattern: source.pattern.id, event: { type: "apply", correct } }],
+      from: "drill",
+    };
+  }
 
   if (source.kind === "c" || source.kind === "x") {
     if (optionId !== "same" && optionId !== "different") return { error: "That answer couldn't be read." };

@@ -19,10 +19,13 @@ import {
   DRILL_SIZE,
   EVERYDAY,
   TRANSFER_SIZE,
+  TRANSFER_APPLY,
+  APPLY_PER_DRILL,
   type DrillInput,
   type SpotItem,
 } from "@/lib/patterns/drill";
 import { TEMPLATES, generate } from "@/lib/patterns/generators";
+import { PROBLEMS, PROBLEM_VARIANTS, checkNumber, makeProblem, parseAnswer } from "@/lib/patterns/problems";
 import { applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
 import { describeChanges, updateMessage } from "@/lib/patterns/report";
 
@@ -34,10 +37,22 @@ const seeds = Array.from({ length: 40 }, (_, i) => drillSeed("user-" + i, "2026-
 
 /** The right option, found by grading every option. */
 function rightOption(item: SpotItem): string[] {
+  if (item.kind === "apply" && item.input === "number") {
+    const [, , pattern, t, v] = item.id.split("~");
+    const p = makeProblem(pattern, Number(t), Number(v));
+    return p && p.input === "number" ? [String(p.answer)] : [];
+  }
   return item.options.filter((o) => {
     const g = gradeItem(item.id, o.id, 1000);
     return !("error" in g) && g.grade.correct;
   }).map((o) => o.id);
+}
+
+/** The pattern an item is mainly about. */
+function leadOfItem(item: SpotItem): string {
+  const g = gradeItem(item.id, rightOption(item)[0], 1000);
+  if ("error" in g) throw new Error(g.error);
+  return g.grade.kind === "compare" ? g.grade.a.id : g.grade.answer.id;
 }
 
 describe("pattern catalogue", () => {
@@ -258,6 +273,7 @@ describe("spot-the-pattern drill", () => {
           expect(item.promptB).toBeTruthy();
           continue;
         }
+        if (item.kind === "apply") continue; // checked in the no-label problem tests
         expect(item.options).toHaveLength(4);
         const g = gradeItem(item.id, rightOption(item)[0], 1000);
         if ("error" in g || g.grade.kind !== "spot") throw new Error("not a spot item");
@@ -287,11 +303,7 @@ describe("spot-the-pattern drill", () => {
 
   it("never puts the same pattern twice in a row", () => {
     for (const seed of seeds) {
-      const leads = buildDrill(seed, fresh()).map((d) => {
-        const g = gradeItem(d.id, d.options[0].id, 1000);
-        if ("error" in g) throw new Error(g.error);
-        return g.grade.kind === "spot" ? g.grade.answer.id : g.grade.a.id;
-      });
+      const leads = buildDrill(seed, fresh()).map(leadOfItem);
       for (let i = 1; i < leads.length; i++) expect(leads[i], `${seed} at ${i}`).not.toBe(leads[i - 1]);
     }
   });
@@ -315,11 +327,7 @@ describe("spot-the-pattern drill", () => {
       // Side by side first, then named alone.
       const alone = drill.findIndex((d) => d.kind === "spot" && rightOption(d)[0] === "weighted-average");
       expect(alone, seed).toBeGreaterThan(drill.indexOf(pair!));
-      const leads = drill.map((d) => {
-        const g = gradeItem(d.id, d.options[0].id, 1000);
-        if ("error" in g) throw new Error(g.error);
-        return g.grade.kind === "spot" ? g.grade.answer.id : g.grade.a.id;
-      });
+      const leads = drill.map(leadOfItem);
       for (let k = 1; k < leads.length; k++) expect(leads[k], `${seed} at ${k}`).not.toBe(leads[k - 1]);
       // Answering it right clears the mix-up for both sides of the pair.
       const g = gradeItem(pair!.id, "different", 2000);
@@ -487,14 +495,86 @@ describe("generated examples", () => {
   });
 });
 
+describe("no-label problems", () => {
+  it("cover every pattern, read as plain text, and never name the pattern", () => {
+    expect(Object.keys(PROBLEMS).sort()).toEqual(PATTERNS.map((p) => p.id).sort());
+    for (const p of PATTERNS) {
+      PROBLEMS[p.id].forEach((_, t) => {
+        for (let v = 0; v < 400; v++) {
+          const pr = makeProblem(p.id, t, v)!;
+          const texts = [pr.prompt, ...pr.steps, ...(pr.input === "choice" ? pr.options : [pr.show])];
+          for (const x of texts) {
+            expect(plain(x), x).toBe(true);
+            expect(x, x).not.toMatch(/undefined|NaN|Infinity|\[object/);
+          }
+          // The question itself must not give the pattern away by name.
+          expect(pr.prompt.toLowerCase(), pr.prompt).not.toContain(p.name.toLowerCase());
+          if (pr.input === "number") {
+            expect(Number.isFinite(pr.answer), pr.prompt).toBe(true);
+            // Its own stated answer and the shown answer both grade right.
+            expect(checkNumber(pr, String(pr.answer)), pr.prompt).toBe(true);
+            expect(checkNumber(pr, pr.show.replace(/^about /, "").replace(/ points$/, "")), `${pr.prompt} -> ${pr.show}`).toBe(true);
+          } else {
+            expect(new Set(pr.options).size, pr.prompt).toBe(4);
+          }
+        }
+      });
+    }
+  });
+
+  it("grade typed numbers sensibly: fractions, commas, percentages, and refuse non-numbers", () => {
+    expect(parseAnswer("5/12")).toBeCloseTo(5 / 12);
+    expect(parseAnswer("1,024")).toBe(1024);
+    expect(parseAnswer(" 16.8% ")).toBe(16.8);
+    expect(parseAnswer("−3")).toBe(-3);
+    expect(parseAnswer("abc")).toBeNull();
+    expect(parseAnswer("1/0")).toBeNull();
+    expect(parseAnswer("")).toBeNull();
+    const item = buildDrill(seeds[0], fresh()).find((d) => d.kind === "apply" && d.input === "number");
+    if (item) expect(gradeItem(item.id, "abc", 1000)).toHaveProperty("error");
+  });
+
+  it("appear in every drill, exactly one right answer each, and reveal the pattern only after answering", () => {
+    for (const seed of seeds) {
+      const drill = buildDrill(seed, fresh());
+      const problems = drill.filter((d) => d.kind === "apply");
+      expect(problems.length, seed).toBe(APPLY_PER_DRILL);
+      for (const item of problems) {
+        expect(item.source).toBe("Problem");
+        if (item.input === "choice") {
+          expect(item.options).toHaveLength(4);
+          expect(rightOption(item), item.id).toHaveLength(1);
+        } else expect(item.options).toHaveLength(0);
+        const g = gradeItem(item.id, rightOption(item)[0], 1000);
+        if ("error" in g || g.grade.kind !== "apply") throw new Error("not a problem");
+        expect(g.grade.correct).toBe(true);
+        expect(g.grade.steps.length).toBeGreaterThan(0);
+        expect(g.effects).toEqual([{ pattern: g.grade.answer.id, event: { type: "apply", correct: true } }]);
+        // The item sent to the browser carries no answer.
+        expect(JSON.stringify(item)).not.toContain(`"show"`);
+      }
+    }
+    expect(PROBLEM_VARIANTS).toBeGreaterThan(1000);
+  });
+
+  it("move a pattern towards recognised when right, and never knock it down when wrong", () => {
+    const landed: PatternState = { ...FRESH_PATTERN, status: "LANDED", run: 2 };
+    expect(applyPattern(FRESH_PATTERN, { type: "apply", correct: true }, 3, now).status).toBe("EDGE");
+    expect(applyPattern(landed, { type: "apply", correct: false }, 3, now)).toBe(landed);
+    const solid: PatternState = { ...FRESH_PATTERN, status: "SOLID", run: 4, intervalDays: 8, dueAt: now };
+    expect(applyPattern(solid, { type: "apply", correct: false }, 3, now)).toBe(solid);
+  });
+});
+
 describe("monthly transfer test", () => {
   it("uses only held-back examples, one right option each, never in the drill", () => {
     const drillTexts = new Set(seeds.flatMap((s) => buildDrill(s, fresh()).flatMap((d) => [d.prompt, d.promptB])));
     for (const seed of seeds.slice(0, 10)) {
       const test = buildTransferTest(seed);
-      expect(test).toHaveLength(TRANSFER_SIZE);
-      expect(new Set(test.map((t) => t.id)).size).toBe(TRANSFER_SIZE);
-      for (const item of test) {
+      expect(test).toHaveLength(TRANSFER_SIZE + TRANSFER_APPLY);
+      expect(new Set(test.map((t) => t.id)).size).toBe(TRANSFER_SIZE + TRANSFER_APPLY);
+      expect(test.slice(TRANSFER_SIZE).every((t) => t.kind === "apply")).toBe(true);
+      for (const item of test.slice(0, TRANSFER_SIZE)) {
         expect(item.id.startsWith("spot~t~")).toBe(true);
         expect(drillTexts.has(item.prompt), item.prompt).toBe(false);
         expect(rightOption(item)).toHaveLength(1);

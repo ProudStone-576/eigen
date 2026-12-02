@@ -75,6 +75,12 @@ export type PatternEvent =
   | { type: "spot"; correct: boolean; ms: number; key: string; chosen: string; fresh?: boolean; day?: string }
   /** Said whether two examples share a pattern. `other` is the other pattern in a "different" pair. */
   | { type: "compare"; correct: boolean; other: string | null }
+  /**
+   * Solved a problem where the pattern wasn't named. A right answer counts
+   * like any right answer on the way to "recognised"; a wrong one changes
+   * nothing, because it may be arithmetic rather than recognition.
+   */
+  | { type: "apply"; correct: boolean }
   /** A real-life example the tutor confirmed fits. */
   | { type: "wild"; fits: boolean; key: string; day?: string };
 
@@ -154,6 +160,12 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
       }
       if (p.status === "SOLID") return next;
       return climbing(next, available, now);
+    }
+
+    case "apply": {
+      if (!e.correct) return p.status === "UNKNOWN" ? { ...p, status: "EDGE" } : p;
+      if (p.status === "MISCONCEPTION" || p.status === "SOLID") return p;
+      return climbing({ ...p, run: p.run + 1 }, available, now);
     }
 
     case "wild": {

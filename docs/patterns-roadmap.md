@@ -4,19 +4,26 @@ From two research reports (December 2026): "Can apps make concepts automatic" an
 "Neuroplasticity design for Eigen app". Evidence strength: **Strong**, **Moderate** or **Early**.
 No study has tested a drill exactly like ours, so every item is carried over from nearby research.
 
+## Done (December 2026)
+
+Items 1–4 below are built, tested and pushed: generated examples (158 templates, 17,548 distinct
+examples, automatic now needs never-seen examples over two days), no-label problems (in every
+drill and the monthly test), the gentler miss rule (lapse, then half the gap; a missed pattern
+comes back later in the same drill), and explanations for wrong picks.
+
 ## Do first
 
-1. **Many new examples per pattern** (Strong). Only 4 everyday examples per pattern today, so students
+1. **[Done] Many new examples per pattern** (Strong). Only 4 everyday examples per pattern today, so students
    learn the sentences, not the pattern. Generate examples from a template per pattern (fixed core,
    changing subject, numbers and wording). Count "automatic" only on examples the student has never
    seen, on different days. Files: `lib/patterns/catalogue.ts`, `drill.ts`, `rules.ts`.
-2. **Questions that don't name the pattern** (Strong). Show a short exam-style problem and ask the
+2. **[Done] Questions that don't name the pattern** (Strong). Show a short exam-style problem and ask the
    student to solve it or pick a method, without asking "which pattern?". Add these to the monthly
    test too. Only ~30% notice an idea unprompted vs ~75% when told to (Gick & Holyoak).
-3. **Gentler miss rule** (Moderate). One miss now drops an automatic pattern to "Seen" and wipes its
+3. **[Done] Gentler miss rule** (Moderate). One miss now drops an automatic pattern to "Seen" and wipes its
    fast items. Instead: re-show it in the same session, review it next day, then resume at about half
    the old gap. File: `lib/patterns/rules.ts`.
-4. **Explain the wrong pick** (Strong). Feedback should say why the chosen pattern doesn't fit, not
+4. **[Done] Explain the wrong pick** (Strong). Feedback should say why the chosen pattern doesn't fit, not
    only what the right one is. Needs a short "why not" line per pattern pair. File: `SpotDrill.tsx`.
 
 ## Do next
