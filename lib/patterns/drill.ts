@@ -15,8 +15,10 @@
 import { allNodes, course, getNode } from "@/lib/content";
 import { sectionNumber } from "@/lib/content/numbering";
 import { areNear, patternById, PATTERNS, type Pattern } from "./catalogue";
+import { hash, rng, shuffle } from "./random";
+import { generate, TEMPLATES, VARIANTS } from "./generators";
 import { CONTRAST_PAIRS } from "./contrast";
-import { FRESH_PATTERN, isPatternDue, subjectsIn, type PatternEvent, type PatternState } from "./rules";
+import { FRESH_PATTERN, isPatternDue, itemsIn, subjectsIn, type PatternEvent, type PatternState } from "./rules";
 import { patternsOf, PATTERN_TAGS } from "./tags";
 import { TRANSFER_EXAMPLES } from "./transfer";
 
@@ -68,30 +70,7 @@ export type Effect = { pattern: string; event: PatternEvent };
 
 // ---------- seeded randomness ----------
 
-export function hash(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
-
-function rng(seed: string) {
-  let a = hash(seed);
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle<T>(xs: readonly T[], r: () => number): T[] {
-  const a = xs.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(r() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
+export { hash };
 
 /** The seed for one person's drill on one day: opaque, so ids don't carry the user id. */
 export const drillSeed = (userId: string, day: string, round: number) => hash(`${userId}~${day}~${round}`).toString(36);
@@ -99,7 +78,11 @@ export const drillSeed = (userId: string, day: string, round: number) => hash(`$
 // ---------- sources ----------
 
 /** One example: an everyday one, a course section, or a held-back one for the monthly test. */
-type Single = { kind: "e"; pattern: Pattern; example: number } | { kind: "s"; nodeId: string } | { kind: "t"; pattern: Pattern; example: number };
+type Single =
+  | { kind: "e"; pattern: Pattern; example: number }
+  | { kind: "g"; pattern: Pattern; template: number; variant: number }
+  | { kind: "s"; nodeId: string }
+  | { kind: "t"; pattern: Pattern; example: number };
 type Source = Single | { kind: "c"; a: Single; b: Single } | { kind: "x"; pair: number };
 
 const trackOf = new Map(course.units.flatMap((u) => u.nodes.map((n) => [n.id, u.track] as const)));
@@ -109,16 +92,43 @@ const patternOfSingle = (s: Single): string => (s.kind === "s" ? patternsOf(s.no
 /** Patterns that must not appear as wrong options, because they fit too. */
 const fitsOf = (s: Single): string[] => (s.kind === "s" ? patternsOf(s.nodeId) : [s.pattern.id]);
 const subjectOfSingle = (s: Single): string => (s.kind === "s" ? (trackOf.get(s.nodeId) ?? EVERYDAY) : EVERYDAY);
-const textOf = (s: Single): string => (s.kind === "e" ? s.pattern.examples[s.example] : s.kind === "t" ? TRANSFER_EXAMPLES[s.pattern.id][s.example] : firstSentence(getNode(s.nodeId)!.summary));
-const keyOf = (s: Single): string => (s.kind === "s" ? `s.${s.nodeId}` : `${s.kind}.${s.pattern.id}.${s.example}`);
+function textOf(s: Single): string {
+  switch (s.kind) {
+    case "e":
+      return s.pattern.examples[s.example];
+    case "g":
+      return generate(s.pattern.id, s.template, s.variant)!;
+    case "t":
+      return TRANSFER_EXAMPLES[s.pattern.id][s.example];
+    case "s":
+      return firstSentence(getNode(s.nodeId)!.summary);
+  }
+}
+const keyOf = (s: Single): string => (s.kind === "s" ? `s.${s.nodeId}` : s.kind === "g" ? `g.${s.pattern.id}.${s.template}.${s.variant}` : `${s.kind}.${s.pattern.id}.${s.example}`);
 /** "subject|item": what "automatic in three subjects" counts. */
 export const itemKey = (s: Single) => `${subjectOfSingle(s)}|${keyOf(s)}`;
+
+/**
+ * The part of a single-example item id that names the example, without the
+ * drill seed: two ids with the same prefix show the same example. Null for
+ * pairs, which aren't counted towards automatic.
+ */
+export function examplePrefix(itemId: string): string | null {
+  const p = String(itemId).split("~");
+  if (p[0] !== "spot" || !["e", "g", "s", "t"].includes(p[1]) || p.length < 4) return null;
+  return p.slice(0, -1).join("~") + "~";
+}
 
 /** The pattern a whole item is mainly about (for spacing items apart). */
 const leadOf = (s: Source): string => (s.kind === "c" ? patternOfSingle(s.a) : s.kind === "x" ? CONTRAST_PAIRS[s.pair].a.pattern : patternOfSingle(s));
 
 function parseSingle(key: string): Single | null {
   const p = key.split(".");
+  if (p[0] === "g" && p.length === 4) {
+    const pattern = patternById.get(p[1]);
+    const [template, variant] = [Number(p[2]), Number(p[3])];
+    return pattern && generate(pattern.id, template, variant) !== null ? { kind: "g", pattern, template, variant } : null;
+  }
   if (p[0] === "s" && p.length === 2) return getNode(p[1]) && patternsOf(p[1]).length ? { kind: "s", nodeId: p[1] } : null;
   if ((p[0] === "e" || p[0] === "t") && p.length === 3) {
     const pattern = patternById.get(p[1]);
@@ -135,6 +145,8 @@ function idOf(s: Source, seed: string): string {
     case "e":
     case "t":
       return `spot~${s.kind}~${s.pattern.id}~${s.example}~${seed}`;
+    case "g":
+      return `spot~g~${s.pattern.id}~${s.template}~${s.variant}~${seed}`;
     case "s":
       return `spot~s~${s.nodeId}~${seed}`;
     case "c":
@@ -150,6 +162,10 @@ function parse(id: string): { source: Source; seed: string } | null {
   if ((p[1] === "e" || p[1] === "t") && p.length === 5) {
     const s = parseSingle(`${p[1]}.${p[2]}.${p[3]}`);
     return s ? { source: s, seed: p[4] } : null;
+  }
+  if (p[1] === "g" && p.length === 6) {
+    const s = parseSingle(`g.${p[2]}.${p[3]}.${p[4]}`);
+    return s ? { source: s, seed: p[5] } : null;
   }
   if (p[1] === "s" && p.length === 4) {
     const s = parseSingle(`s.${p[2]}`);
@@ -221,11 +237,17 @@ const CONTRAST_PER_DRILL = 2;
 const SAME_PAIRS_PER_DRILL = 1;
 
 /** Every example that can be used for a pattern in the drill: its everyday examples and opened sections where it is the main pattern. */
-function candidates(patternId: string, opened: string[]): Single[] {
+/**
+ * Every example that can be used for a pattern in the drill: its hand-written
+ * everyday examples, a fresh generated variant of each template, and opened
+ * sections where it is the main pattern.
+ */
+function candidates(patternId: string, opened: string[], r: () => number): Single[] {
   const p = patternById.get(patternId)!;
   const everyday: Single[] = p.examples.map((_, example) => ({ kind: "e", pattern: p, example }));
+  const generated: Single[] = (TEMPLATES[patternId] ?? []).map((_, template) => ({ kind: "g", pattern: p, template, variant: Math.floor(r() * VARIANTS) }));
   const sections: Single[] = opened.filter((id) => patternsOf(id)[0] === patternId && getNode(id)).map((nodeId) => ({ kind: "s", nodeId }));
-  return [...everyday, ...sections];
+  return [...everyday, ...generated, ...sections];
 }
 
 /**
@@ -247,12 +269,26 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   const out: Source[] = [];
 
   /** The best fresh example of a pattern: one not yet spotted fast, ideally in a subject it hasn't been spotted in. */
+  /**
+   * The best example of a pattern for today: one not yet spotted fast, ideally in
+   * a subject it hasn't been spotted in. A pattern's first meetings use the
+   * hand-written examples; after that, fresh generated ones, so the student
+   * learns the pattern rather than a few sentences.
+   */
   const pick = (patternId: string): Single | null => {
-    const done = state(patternId).automaticIn;
-    const doneSubjects = subjectsIn(done);
-    const scored = shuffle(candidates(patternId, input.opened), r)
+    const st = state(patternId);
+    const done = itemsIn(st.automaticIn);
+    const doneSubjects = subjectsIn(st.automaticIn);
+    const firstMeetings = st.status === "UNKNOWN";
+    const scored = shuffle(candidates(patternId, input.opened, r), r)
       .filter((s) => !used.has(keyOf(s)))
-      .map((s) => ({ s, score: (done.includes(itemKey(s)) ? 0 : 2) + (doneSubjects.includes(subjectOfSingle(s)) ? 0 : 1) }));
+      .map((s) => ({
+        s,
+        score:
+          (done.includes(itemKey(s)) ? 0 : 2) +
+          (doneSubjects.includes(subjectOfSingle(s)) ? 0 : 1) +
+          (s.kind === "e" && firstMeetings ? 0.5 : s.kind === "g" && !firstMeetings ? 0.5 : 0),
+      }));
     scored.sort((x, y) => y.score - x.score);
     const s = scored[0]?.s ?? null;
     if (s) used.add(keyOf(s));
@@ -315,7 +351,7 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   const after = new Map<Source, Source>();
   for (const id of byStatus((p) => p.status === "MISCONCEPTION")) {
     const pair = kept.find((s) => s.kind === "c" && patternOfSingle(s.a) !== patternOfSingle(s.b) && (patternOfSingle(s.a) === id || patternOfSingle(s.b) === id));
-    const alone = kept.find((s) => (s.kind === "e" || s.kind === "s") && patternOfSingle(s) === id);
+    const alone = kept.find((s) => s.kind !== "c" && s.kind !== "x" && patternOfSingle(s) === id);
     if (pair && alone) after.set(alone, pair);
   }
   const spaced = spaceOut(kept, r, after);

@@ -5,16 +5,21 @@
  *   UNKNOWN  never answered.
  *   EDGE     seen, not yet reliable.
  *   LANDED   recognised: right twice in a row, at any speed.
- *   SOLID    automatic: right AND fast on three different items, across
- *            three different subjects (or every subject the student has
- *            reached, if fewer). Spaced review starts.
+ *   SOLID    automatic: right AND fast on three different examples the
+ *            student had never seen before, across three different subjects
+ *            (or every subject the student has reached, if fewer), on at
+ *            least two different days. Spaced review starts.
  *   MISCONCEPTION  mixed up: the student has twice picked the same other
  *            pattern for this one. Only telling the two apart side by side
  *            (a "same or different?" pair) clears it; more of the same
  *            question doesn't.
  *
- * A miss means it wasn't automatic: back to EDGE, start again. A slow right
- * answer on review keeps it automatic but doesn't stretch the interval.
+ * A miss on a pattern still being learned means it wasn't automatic yet: back
+ * to EDGE, start counting again. A single miss on an automatic pattern is a
+ * lapse, not a reset: it stays automatic, comes back the next day, and then
+ * resumes at half its old gap. Two misses in a row mean it really has gone:
+ * back to EDGE. A slow right answer on review keeps it automatic but doesn't
+ * stretch the gap.
  */
 import { nextInterval, type Status } from "@/lib/learning/rules";
 
@@ -22,8 +27,13 @@ import { nextInterval, type Status } from "@/lib/learning/rules";
 export const QUICK_MS = 5000;
 /** Different subjects a pattern must be spotted fast in before it counts as automatic. */
 export const SUBJECTS_FOR_AUTOMATIC = 3;
-/** Different items it must be spotted fast on. */
+/** Different never-seen examples it must be spotted fast on. */
 export const ITEMS_FOR_AUTOMATIC = 3;
+/**
+ * Different days those fast answers must be spread over. Speed built in one
+ * sitting is partly short-term; across a night's sleep it has to be recalled.
+ */
+export const DAYS_FOR_AUTOMATIC = 2;
 /** The same wrong pick this many times in a row marks a mix-up. */
 export const MIXUP_AFTER = 2;
 
@@ -37,7 +47,7 @@ export type PatternState = {
   confusions: number;
   /** Right answers in a row, any speed. */
   run: number;
-  /** Items spotted right and fast since the last miss, as "subject|item". */
+  /** Never-seen examples spotted right and fast since the last miss, as "subject|item|day" (day may be empty in old rows). */
   automaticIn: string[];
   intervalDays: number;
   reviewStreak: number;
@@ -56,21 +66,36 @@ export const FRESH_PATTERN: PatternState = {
 };
 
 export type PatternEvent =
-  /** Named the pattern of an example. `key` is "subject|item"; `chosen` is the pattern picked. */
-  | { type: "spot"; correct: boolean; ms: number; key: string; chosen: string }
+  /**
+   * Named the pattern of an example. `key` is "subject|item"; `chosen` is the
+   * pattern picked. `fresh` is false when the student has answered this exact
+   * example before (it then can't count towards automatic); `day` is their
+   * local date, YYYY-MM-DD.
+   */
+  | { type: "spot"; correct: boolean; ms: number; key: string; chosen: string; fresh?: boolean; day?: string }
   /** Said whether two examples share a pattern. `other` is the other pattern in a "different" pair. */
   | { type: "compare"; correct: boolean; other: string | null }
   /** A real-life example the tutor confirmed fits. */
-  | { type: "wild"; fits: boolean; key: string };
+  | { type: "wild"; fits: boolean; key: string; day?: string };
 
 export const subjectOf = (key: string) => key.split("|")[0];
 export const subjectsIn = (keys: string[]) => [...new Set(keys.map(subjectOf))];
+/** "subject|item" without the day. */
+const itemOf = (entry: string) => entry.split("|").slice(0, 2).join("|");
+export const itemsIn = (keys: string[]) => [...new Set(keys.map(itemOf))];
+/** Different days among the entries; old entries without a day count as one unknown day each. */
+export const daysIn = (keys: string[]) => new Set(keys.map((k, i) => k.split("|")[2] || `old-${i}`)).size;
+
+/** Add a fast answer, unless that example already counts. */
+function withEntry(keys: string[], key: string, day: string | undefined): string[] {
+  return keys.some((k) => itemOf(k) === key) ? keys : [...keys, `${key}|${day ?? ""}`];
+}
 
 /** Subjects needed for "automatic": three, or every subject available to this student if fewer. */
 export const subjectsNeeded = (available: number) => Math.max(1, Math.min(SUBJECTS_FOR_AUTOMATIC, available));
 
 export function isAutomatic(keys: string[], available: number): boolean {
-  return new Set(keys).size >= ITEMS_FOR_AUTOMATIC && subjectsIn(keys).length >= subjectsNeeded(available);
+  return itemsIn(keys).length >= ITEMS_FOR_AUTOMATIC && subjectsIn(keys).length >= subjectsNeeded(available) && daysIn(keys) >= DAYS_FOR_AUTOMATIC;
 }
 
 export const isPatternDue = (p: PatternState, now: Date) => p.status === "SOLID" && p.dueAt !== null && p.dueAt.getTime() <= now.getTime();
@@ -96,6 +121,10 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
   switch (e.type) {
     case "spot": {
       if (!e.correct) {
+        if (p.status === "SOLID" && p.run > 0) {
+          // A lapse: keep it, look again tomorrow, then carry on at half the old gap.
+          return { ...p, run: 0, confusedWith: e.chosen, confusions: 1, intervalDays: Math.max(1, Math.floor(p.intervalDays / 2)), reviewStreak: 0, dueAt: due(now, 1) };
+        }
         const confusions = e.chosen === p.confusedWith ? p.confusions + 1 : 1;
         const missed: PatternState = { ...p, run: 0, automaticIn: [], confusedWith: e.chosen, confusions };
         if (p.status === "MISCONCEPTION") return { ...missed, confusedWith: p.confusedWith, confusions: p.confusions };
@@ -103,13 +132,14 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
         return { ...missed, status: "EDGE", intervalDays: 0, reviewStreak: 0, dueAt: null };
       }
       const quick = e.ms <= QUICK_MS;
-      const automaticIn = quick && !p.automaticIn.includes(e.key) ? [...p.automaticIn, e.key] : p.automaticIn;
+      const automaticIn = quick && e.fresh !== false ? withEntry(p.automaticIn, e.key, e.day) : p.automaticIn;
       const next: PatternState = { ...p, run: p.run + 1, automaticIn, confusions: 0 };
       if (p.status === "MISCONCEPTION") return { ...next, confusions: p.confusions }; // a mix-up is cleared side by side, not topped up
       if (p.status === "SOLID") {
         if (!isPatternDue(p, now)) return next;
         if (!quick) return { ...next, dueAt: due(now, p.intervalDays) }; // still right, not yet faster: same gap again
-        const intervalDays = nextInterval(p.intervalDays);
+        // After a lapse (no reviews passed since, gap already halved) carry on at the halved gap; otherwise double it.
+        const intervalDays = p.reviewStreak === 0 && p.intervalDays > 1 ? p.intervalDays : nextInterval(p.intervalDays);
         return { ...next, intervalDays, reviewStreak: p.reviewStreak + 1, dueAt: due(now, intervalDays) };
       }
       return climbing(next, available, now);
@@ -128,8 +158,7 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
 
     case "wild": {
       if (!e.fits || p.status === "MISCONCEPTION") return p;
-      const automaticIn = p.automaticIn.includes(e.key) ? p.automaticIn : [...p.automaticIn, e.key];
-      const next = { ...p, automaticIn };
+      const next = { ...p, automaticIn: withEntry(p.automaticIn, e.key, e.day) };
       return p.status === "SOLID" ? next : climbing(next, available, now);
     }
   }

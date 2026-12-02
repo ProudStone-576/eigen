@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { localDay, nextStreak } from "@/lib/learning/rules";
 import { safeTimeZone } from "@/lib/learning/progress";
 import { PATTERNS } from "./catalogue";
-import { availableSubjects, type Effect, type ItemGrade } from "./drill";
+import { availableSubjects, examplePrefix, type Effect, type ItemGrade } from "./drill";
 import { applyPattern, FRESH_PATTERN, type PatternEvent, type PatternState } from "./rules";
 
 /**
@@ -57,7 +57,7 @@ export async function loadPatternProgress(userId: string): Promise<{ map: Patter
 }
 
 export type Change = { pattern: string; before: PatternState; after: PatternState; kind: PatternEvent["type"] };
-export type Recorded = { saved: boolean; repeat: boolean; changes: Change[]; xpGained: number };
+export type Recorded = { saved: boolean; repeat: boolean; fresh?: boolean; changes: Change[]; xpGained: number };
 
 /**
  * Record one drill answer and apply its effects. An item answered before (same
@@ -80,6 +80,10 @@ export async function recordDrillAnswer(args: {
   return orNothing(notSaved, () =>
     prisma.$transaction(async (tx) => {
       const repeat = !!(await tx.patternAttempt.findFirst({ where: { userId: args.userId, itemId: args.itemId }, select: { id: true } }));
+      // Seen this exact example before, in any drill? Then it trains, but can't count towards automatic.
+      const prefix = examplePrefix(args.itemId);
+      const fresh = !prefix || !(await tx.patternAttempt.findFirst({ where: { userId: args.userId, itemId: { startsWith: prefix } }, select: { id: true } }));
+      const day = localDay(new Date(), safeTimeZone(args.timeZone));
       const lead = args.grade.kind === "spot" ? args.grade.answer.id : args.grade.a.id;
       await tx.patternAttempt.create({
         data: {
@@ -98,7 +102,8 @@ export async function recordDrillAnswer(args: {
       const changes: Change[] = [];
       if (!repeat) {
         const now = new Date();
-        for (const { pattern, event } of args.effects) {
+        for (const { pattern, event: raw } of args.effects) {
+          const event: PatternEvent = raw.type === "spot" ? { ...raw, fresh, day } : raw;
           const row = await tx.patternProgress.findUnique({ where: { userId_patternId: { userId: args.userId, patternId: pattern } } });
           const before = row ? toState(row) : FRESH_PATTERN;
           const after = applyPattern(before, event, availableSubjects(pattern, args.opened, args.realLife), now);
@@ -110,7 +115,7 @@ export async function recordDrillAnswer(args: {
       const becameAutomatic = changes.filter((c) => c.after.status === "SOLID" && c.before.status !== "SOLID").length;
       const xpGained = repeat || !args.grade.correct ? 0 : XP_PATTERN.correct + becameAutomatic * XP_PATTERN.automatic;
       await countDay(tx, args.userId, xpGained, args.timeZone);
-      return { saved: true, repeat, changes, xpGained };
+      return { saved: true, repeat, fresh, changes, xpGained };
     }),
   );
 }
@@ -261,7 +266,7 @@ export async function recordNote(args: {
       });
       const fits = args.verdict === "fits";
       const change = fits
-        ? await applyPatternEvent(tx, args.userId, { pattern: args.patternId, event: { type: "wild", fits: true, key: `Real life|w.${note.id}` } }, args.available)
+        ? await applyPatternEvent(tx, args.userId, { pattern: args.patternId, event: { type: "wild", fits: true, key: `Real life|w.${note.id}`, day: args.day } }, args.available)
         : null;
       const xpGained = fits ? XP_PATTERN.wild : 0;
       await countDay(tx, args.userId, xpGained, args.timeZone);

@@ -10,6 +10,7 @@ import {
   buildTransferTest,
   distractorPool,
   drillSeed,
+  examplePrefix,
   gradeItem,
   monthOf,
   sectionsWith,
@@ -19,6 +20,7 @@ import {
   type DrillInput,
   type SpotItem,
 } from "@/lib/patterns/drill";
+import { TEMPLATES, generate } from "@/lib/patterns/generators";
 import { applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
 import { describeChanges, updateMessage } from "@/lib/patterns/report";
 
@@ -141,12 +143,50 @@ describe("pattern ladder", () => {
     expect(isAutomatic(["Everyday|a", "Statistics|b"], 3)).toBe(false);
   });
 
-  it("a miss starts again: back to seen, fast items forgotten", () => {
-    const solid = run([spot(true, 1000, "Everyday|e.a.0"), spot(true, 1000, "Statistics|s.x"), spot(true, 1000, "Mathematics|s.y")]);
-    const missed = run([spot(false, 1000, "Everyday|e.a.1", "other")], 3, solid);
+  it("a miss while still learning starts the count again", () => {
+    const landed = run([spot(true, 1000, "Everyday|e.a.0"), spot(true, 1000, "Statistics|s.x")]);
+    const missed = run([spot(false, 1000, "Everyday|e.a.1", "other")], 3, landed);
     expect(missed.status).toBe("EDGE");
     expect(missed.automaticIn).toEqual([]);
     expect(missed.dueAt).toBeNull();
+  });
+
+  it("one miss on an automatic pattern is a lapse: back tomorrow, then half the old gap; two in a row drop it", () => {
+    const solid: PatternState = { ...FRESH_PATTERN, status: "SOLID", run: 5, automaticIn: ["Everyday|g.a.0.1|2026-11-01", "Statistics|s.x|2026-11-02", "Mathematics|s.y|2026-11-02"], intervalDays: 16, reviewStreak: 3, dueAt: now };
+    const lapsed = applyPattern(solid, spot(false, 1000, "Everyday|g.a.1.2", "logs"), 3, now);
+    expect(lapsed.status).toBe("SOLID");
+    expect(lapsed.automaticIn).toEqual(solid.automaticIn);
+    expect(lapsed.intervalDays).toBe(8);
+    expect(lapsed.dueAt!.getTime()).toBe(now.getTime() + 86_400_000);
+    expect(updateMessage(solid, lapsed, 3)).toMatch(/^A slip/);
+    // Next day, right and fast: carry on at the halved gap, then double as usual.
+    const tomorrow = new Date(now.getTime() + 86_400_000);
+    const back = applyPattern(lapsed, spot(true, 1000, "Everyday|g.a.2.3"), 3, tomorrow);
+    expect(back.intervalDays).toBe(8);
+    const later = new Date(tomorrow.getTime() + 8 * 86_400_000);
+    expect(applyPattern(back, spot(true, 1000, "Everyday|g.a.3.4"), 3, later).intervalDays).toBe(16);
+    // Missed again straight after the lapse: it has really gone.
+    const gone = applyPattern(lapsed, spot(false, 1000, "Everyday|g.a.2.3", "chain"), 3, tomorrow);
+    expect(gone.status).toBe("EDGE");
+    expect(gone.automaticIn).toEqual([]);
+    expect(gone.dueAt).toBeNull();
+    expect(updateMessage(lapsed, gone, 3)).toMatch(/twice in a row/);
+  });
+
+  it("counts only examples never seen before, spread over at least two days", () => {
+    const day1 = (key: string, fresh = true): PatternEvent => ({ type: "spot", correct: true, ms: 1000, key, chosen: "x", fresh, day: "2026-12-01" });
+    const day2 = (key: string): PatternEvent => ({ type: "spot", correct: true, ms: 1000, key, chosen: "x", fresh: true, day: "2026-12-02" });
+    const oneDay = run([day1("Everyday|g.a.0.1"), day1("Statistics|s.x"), day1("Mathematics|s.y")]);
+    expect(oneDay.status).toBe("LANDED");
+    expect(updateMessage(run([day1("Everyday|g.a.0.1"), day1("Statistics|s.x")]), oneDay, 3)).toMatch(/another day/);
+    expect(run([day1("Everyday|g.a.0.1"), day1("Statistics|s.x"), day2("Mathematics|s.y")]).status).toBe("SOLID");
+    // A repeat of an example already seen trains but doesn't count.
+    const seen = run([day1("Everyday|g.a.0.1"), day1("Statistics|s.x"), { type: "spot", correct: true, ms: 1000, key: "Mathematics|s.y", chosen: "x", fresh: false, day: "2026-12-02" }]);
+    expect(seen.status).toBe("LANDED");
+    expect(seen.automaticIn).toHaveLength(2);
+    expect(updateMessage(run([day1("Everyday|g.a.0.1"), day1("Statistics|s.x")]), seen, 3, "spot", false)).toMatch(/seen this example before/);
+    // The same example twice counts once.
+    expect(run([day1("Everyday|g.a.0.1"), day2("Everyday|g.a.0.1")]).automaticIn).toHaveLength(1);
   });
 
   it("marks a mix-up after the same wrong pick twice, and only a side-by-side pair clears it", () => {
@@ -308,9 +348,11 @@ describe("spot-the-pattern drill", () => {
       ["proportion", { ...FRESH_PATTERN, status: "LANDED", run: 2, automaticIn: ["Everyday|e.proportion.0", "Everyday|e.proportion.1"] }],
     ]);
     for (const seed of seeds.slice(0, 10)) {
-      const items = buildDrill(seed, fresh({ progress, opened: [] })).filter((d) => d.kind === "spot" && d.id.startsWith("spot~e~proportion~"));
+      const items = buildDrill(seed, fresh({ progress, opened: [] })).filter((d) => d.kind === "spot" && d.id.includes("~proportion~"));
       expect(items.length, seed).toBeGreaterThan(0);
-      for (const d of items) expect(["2", "3"]).toContain(d.id.split("~")[3]);
+      // Never the two examples already spotted fast, and mostly fresh generated ones once a pattern is known.
+      for (const d of items) expect(["spot~e~proportion~0~", "spot~e~proportion~1~"].some((x) => d.id.startsWith(x)), d.id).toBe(false);
+      expect(items.some((d) => d.id.startsWith("spot~g~proportion~")), seed).toBe(true);
     }
   });
 
@@ -344,6 +386,75 @@ describe("spot-the-pattern drill", () => {
     expect(availableSubjects("symmetry", [], true)).toBe(2);
     const tracks = new Set(allNodes.filter((n) => PATTERN_TAGS[n.id][0] === "symmetry").map((n) => course.units.find((u) => u.nodes.includes(n))!.track));
     expect(availableSubjects("symmetry", opened, true)).toBe(2 + tracks.size);
+  });
+});
+
+describe("generated examples", () => {
+  const bank = new Set([...PATTERNS.flatMap((p) => p.examples), ...Object.values(TRANSFER_EXAMPLES).flat()]);
+  const transfer = new Set(Object.values(TRANSFER_EXAMPLES).flat());
+
+  it("give every pattern at least four templates, each with plenty of variety", () => {
+    for (const p of PATTERNS) {
+      const ts = TEMPLATES[p.id];
+      expect(ts?.length ?? 0, p.id).toBeGreaterThanOrEqual(4);
+      const all = new Set<string>();
+      ts.forEach((_, t) => {
+        const seen = new Set<string>();
+        for (let v = 0; v < 1500; v++) {
+          const text = generate(p.id, t, v)!;
+          expect(text, `${p.id} ${t} ${v}`).toBeTruthy();
+          expect(plain(text), text).toBe(true);
+          expect(text, text).not.toMatch(/undefined|NaN|\[object|\b(a|A) [aeiou]\w*\b(?<!\b(a|A) (one|uni|use|eu)\w*)|  /);
+          expect(text, text).toMatch(/^[A-Z0-9'"]/);
+          expect(text, text).toMatch(/[.?!]$/);
+          expect(transfer.has(text), `${text} is a held-back test example`).toBe(false);
+          seen.add(text);
+          all.add(text);
+        }
+      });
+      expect(all.size, `${p.id}: distinct generated examples`).toBeGreaterThanOrEqual(20);
+    }
+    expect(Object.keys(TEMPLATES).sort()).toEqual(PATTERNS.map((p) => p.id).sort());
+    void bank;
+  }, 60_000);
+
+  it("never paraphrase a held-back test example", () => {
+    const STOP = new Set("a an the of to in on at and or but is are be its it his her their your you for with as by from that this so than each every one two any all more most not no".split(" "));
+    const words = (t: string) => new Set(t.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)));
+    const held = Object.values(TRANSFER_EXAMPLES).flat().map((t) => ({ t, w: words(t) }));
+    let worst = { score: 0, gen: "", test: "" };
+    for (const p of PATTERNS) {
+      TEMPLATES[p.id].forEach((_, t) => {
+        for (let v = 0; v < 60; v++) {
+          const text = generate(p.id, t, v)!;
+          const w = words(text);
+          for (const h of held) {
+            const shared = [...w].filter((x) => h.w.has(x)).length;
+            const score = shared / Math.min(w.size, h.w.size);
+            if (score > worst.score) worst = { score, gen: text, test: h.t };
+          }
+        }
+      });
+    }
+    expect(worst.score, `"${worst.gen}" is too close to the test example "${worst.test}"`).toBeLessThan(0.5);
+  });
+
+  it("are deterministic and refuse made-up templates or variants", () => {
+    expect(generate("proportion", 0, 42)).toBe(generate("proportion", 0, 42));
+    expect(generate("proportion", 99, 1)).toBeNull();
+    expect(generate("proportion", 0, -1)).toBeNull();
+    expect(generate("nope", 0, 1)).toBeNull();
+    expect(gradeItem("spot~g~proportion~0~42~abc", "proportion", 1)).toHaveProperty("grade");
+    expect(gradeItem("spot~g~proportion~99~42~abc", "proportion", 1)).toHaveProperty("error");
+    expect(gradeItem("spot~g~proportion~0~99999999~abc", "proportion", 1)).toHaveProperty("error");
+  });
+
+  it("identify the example an item shows, without the seed", () => {
+    expect(examplePrefix("spot~g~proportion~0~42~abc")).toBe("spot~g~proportion~0~42~");
+    expect(examplePrefix("spot~s~limits~xyz")).toBe("spot~s~limits~");
+    expect(examplePrefix("spot~e~symmetry~1~q")).toBe("spot~e~symmetry~1~");
+    expect(examplePrefix("spot~x~3~abc")).toBeNull();
+    expect(examplePrefix("spot~c~e.a.0~e.b.1~abc")).toBeNull();
   });
 });
 

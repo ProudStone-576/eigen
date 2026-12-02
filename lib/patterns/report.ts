@@ -5,7 +5,7 @@
 import type { Status } from "@/lib/learning/rules";
 import { patternById } from "./catalogue";
 import { availableSubjects, type ItemGrade } from "./drill";
-import { ITEMS_FOR_AUTOMATIC, QUICK_MS, subjectsIn, subjectsNeeded, type PatternState } from "./rules";
+import { DAYS_FOR_AUTOMATIC, daysIn, ITEMS_FOR_AUTOMATIC, itemsIn, QUICK_MS, subjectsIn, subjectsNeeded, type PatternState } from "./rules";
 
 export type PatternUpdate = {
   pattern: string;
@@ -28,20 +28,21 @@ export type DrillAnswer = {
   updates: PatternUpdate[];
 };
 
-type Recorded = { saved: boolean; repeat: boolean; changes: { pattern: string; before: PatternState; after: PatternState; kind: "spot" | "compare" | "wild" }[]; xpGained: number };
+type Recorded = { saved: boolean; repeat: boolean; fresh?: boolean; changes: { pattern: string; before: PatternState; after: PatternState; kind: "spot" | "compare" | "wild" }[]; xpGained: number };
 
 const name = (id: string | null) => (id && patternById.get(id)?.name) || "another pattern";
 const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
-export function updateMessage(before: PatternState, after: PatternState, needSubjects: number, kind: "spot" | "compare" | "wild" = "spot"): string {
-  const items = new Set(after.automaticIn).size;
+export function updateMessage(before: PatternState, after: PatternState, needSubjects: number, kind: "spot" | "compare" | "wild" = "spot", fresh = true): string {
+  const items = itemsIn(after.automaticIn).length;
   const subjects = subjectsIn(after.automaticIn).length;
   if (before.status === "MISCONCEPTION" && after.status !== "MISCONCEPTION") return `Mix-up cleared: you told it apart from ${name(before.confusedWith).toLowerCase()}.`;
   if (after.status === "MISCONCEPTION" && before.status !== "MISCONCEPTION")
     return `You have taken it for ${name(after.confusedWith).toLowerCase()} twice. A "same or different?" pair will help you tell them apart.`;
   if (after.status === "MISCONCEPTION") return `Still mixed up with ${name(after.confusedWith).toLowerCase()}: tell the two apart side by side to clear it.`;
   if (after.status === "SOLID" && before.status !== "SOLID") return `Automatic now. Spotted fast on ${items} different items in ${subjects} subject${subjects === 1 ? "" : "s"}. First review tomorrow.`;
-  if (before.status === "SOLID" && after.status !== "SOLID") return "Not automatic after all. It will come back in the next drills until it is.";
+  if (before.status === "SOLID" && after.status !== "SOLID") return "Missed twice in a row, so it isn't automatic any more. It will come back until it is.";
+  if (after.status === "SOLID" && after.run === 0) return `A slip. It stays automatic, comes back tomorrow, then every ${days(after.intervalDays)}.`;
   if (after.status === "SOLID") {
     if (after.intervalDays > before.intervalDays) return `Review done. Next one in ${days(after.intervalDays)}.`;
     if (after.dueAt && before.dueAt && after.dueAt > before.dueAt) return `Right, but slower than ${QUICK_MS / 1000} s. Same gap again: ${days(after.intervalDays)}.`;
@@ -54,9 +55,13 @@ export function updateMessage(before: PatternState, after: PatternState, needSub
   }
   if (kind === "compare") return before.status === "UNKNOWN" ? "Met for the first time, in a pair." : "Right. Naming it alone, fast, is what makes it automatic.";
   if (kind === "wild") return "Your real-life example counts towards automatic.";
-  if (items > new Set(before.automaticIn).size)
-    return `Fast. ${Math.min(items, ITEMS_FOR_AUTOMATIC)} of ${ITEMS_FOR_AUTOMATIC} items, ${Math.min(subjects, needSubjects)} of ${needSubjects} subject${needSubjects === 1 ? "" : "s"} towards automatic.`;
-  return `Right. Under ${QUICK_MS / 1000} s on a new item counts towards automatic.`;
+  if (items > itemsIn(before.automaticIn).length) {
+    if (items >= ITEMS_FOR_AUTOMATIC && subjects >= needSubjects && daysIn(after.automaticIn) < DAYS_FOR_AUTOMATIC)
+      return "Fast on enough examples. Spot it fast again on another day and it becomes automatic.";
+    return `Fast. ${Math.min(items, ITEMS_FOR_AUTOMATIC)} of ${ITEMS_FOR_AUTOMATIC} new examples, ${Math.min(subjects, needSubjects)} of ${needSubjects} subject${needSubjects === 1 ? "" : "s"} towards automatic.`;
+  }
+  if (!fresh) return "Right. You have seen this example before, so it doesn't count towards automatic; new ones do.";
+  return `Right. Under ${QUICK_MS / 1000} s on an example you haven't seen counts towards automatic.`;
 }
 
 export function describeChanges(recorded: Recorded, opened: string[], realLife: boolean): Omit<DrillAnswer, "grade"> {
@@ -68,11 +73,11 @@ export function describeChanges(recorded: Recorded, opened: string[], realLife: 
       name: name(pattern),
       from: before.status,
       to: after.status,
-      fastItems: new Set(after.automaticIn).size,
+      fastItems: itemsIn(after.automaticIn).length,
       needItems: ITEMS_FOR_AUTOMATIC,
       fastSubjects: subjectsIn(after.automaticIn).length,
       needSubjects,
-      message: updateMessage(before, after, needSubjects, kind),
+      message: updateMessage(before, after, needSubjects, kind, recorded.fresh ?? true),
     };
   });
   return { saved: !recorded.repeat, xpGained: recorded.xpGained, updates };
