@@ -15,11 +15,12 @@ import { applyJoin, isBootstrapOwner, targetForCode, targetForInvitation, type J
 import { afterFailedLogin, isLocked, minutesLeft } from "@/lib/auth/lockout";
 import { revalidatePath } from "next/cache";
 import { course } from "@/lib/content";
-import { submitAnswer, type GradeResult } from "@/lib/learning/progress";
+import { loadProgress, submitAnswer, type GradeResult } from "@/lib/learning/progress";
 import type { Response } from "@/lib/check";
 import { hintFor, type HintResult } from "@/lib/tutor";
 import { nextPracticeQuestion, type PracticeQuestion } from "@/lib/learning/practice";
 import { buildExam, gradeExam, type ExamAnswer, type ExamPaper, type ExamResult } from "@/lib/learning/exam";
+import { buildDrill, drillSeed, gradeSpot, type SpotGrade, type SpotItem } from "@/lib/patterns/drill";
 
 export type FormState = { error: string | null };
 
@@ -209,6 +210,26 @@ export async function nextPractice(input: { nodeId: string; index: number }): Pr
   const { user, orgId, openAll } = l;
   const index = Number.isInteger(input.index) && input.index >= 0 ? input.index : 0;
   return nextPracticeQuestion(user.id, String(input.nodeId), index, orgId, openAll);
+}
+
+/** Today's "Spot the pattern" drill. `day` is the student's local date, so the drill changes at their midnight. */
+export async function startSpotDrill(input: { day: string; round: number }): Promise<{ items: SpotItem[] } | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(input.day)) ? String(input.day) : new Date().toISOString().slice(0, 10);
+  const round = Number.isInteger(input.round) && input.round >= 0 && input.round < 100 ? input.round : 0;
+  const progress = await loadProgress(l.user.id);
+  const opened = [...progress.entries()].filter(([, p]) => p.status !== "UNKNOWN").map(([id]) => id);
+  return { items: buildDrill(drillSeed(l.user.id, day, round), opened) };
+}
+
+/** Grade one drill answer. Nothing is stored: the drill is practice for the eye, not a test. */
+export async function gradeSpotAnswer(input: { itemId: string; optionId: string }): Promise<SpotGrade | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const limited = await rateLimit("answerUser", l.user.id);
+  if (!limited.ok) return { error: `That's a lot of answers in an hour. Try again in ${limited.retry}.` };
+  return gradeSpot(String(input.itemId).slice(0, 200), String(input.optionId).slice(0, 40));
 }
 
 export async function startExam(input: { scope: string }): Promise<ExamPaper> {

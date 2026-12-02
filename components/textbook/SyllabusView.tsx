@@ -114,6 +114,9 @@ export function SyllabusView({ name, streakDays, statusOf, unlockedIds, due, ass
             {sectionNumber(s.id)} {s.title} <span className="text-[var(--muted)]">· {s.reason}</span>
           </AgendaRow>
         ))}
+        <AgendaRow label="Daily drill" action={<Link href="/patterns/drill" className="link-more">Start</Link>}>
+          Spot the pattern: five minutes of quick examples, to train your eye for the big ideas.
+        </AgendaRow>
         <AgendaRow label="Tests" action={<Link href="/exam" className="link-more">Tests</Link>}>
           Chapter tests and mock exams, timed and graded together.
         </AgendaRow>

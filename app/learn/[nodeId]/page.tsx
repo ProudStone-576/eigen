@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { patternById } from "@/lib/patterns/catalogue";
+import { patternsOf } from "@/lib/patterns/tags";
 import { requireOrg } from "@/lib/auth/context";
 import { opensEverySection } from "@/lib/auth/permissions";
 import { notFound } from "next/navigation";
@@ -91,6 +93,19 @@ export default async function LessonPage({ params }: { params: Promise<{ nodeId:
         <span className="text-[var(--muted)]">{at.number}</span> {node.title}
       </h1>
       <MathText as="p" text={node.summary} className="mt-4 block font-serif text-xl leading-relaxed text-[var(--muted)]" />
+      {patternsOf(node.id).length > 0 && (
+        <p className="mt-3 text-sm text-[var(--muted)]">
+          <span className="tb-label mr-2">Patterns</span>
+          {patternsOf(node.id).map((id, k) => (
+            <span key={id}>
+              {k > 0 && " · "}
+              <Link href={`/patterns#${id}`} className="underline underline-offset-2 hover:text-[var(--fg)]">
+                {patternById.get(id)?.name}
+              </Link>
+            </span>
+          ))}
+        </p>
+      )}
       {previewing && <p className="mt-4 text-sm text-[var(--muted)]">Admin view: opened before its prerequisites. Students see this section once they have learned {node.deps.filter((d) => !["LANDED", "SOLID"].includes(status(d))).map((d) => sectionNumber(d)).join(", ")}.</p>}
       <Section
         nodeId={node.id}

@@ -44,6 +44,7 @@ async function Header() {
         { href: "/learn", label: "Syllabus" },
         { href: "/review", label: "Review", badge: due },
         { href: "/exam", label: "Tests" },
+        { href: "/patterns", label: "Patterns" },
         { href: "/glossary", label: "Glossary" },
         ...(role && isStaff(role) ? [{ href: "/teacher", label: "Classes" }] : []),
         ...(role && isAdmin(role) ? [{ href: "/admin", label: "Admin" }] : []),
@@ -141,6 +142,7 @@ function Footer() {
               ["/learn", "Syllabus"],
               ["/review", "Review"],
               ["/exam", "Tests"],
+              ["/patterns", "Patterns"],
               ["/glossary", "Glossary"],
               ["/learn/map", "Dependency map"],
             ].map(([href, label]) => (
