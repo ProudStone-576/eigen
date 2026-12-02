@@ -67,6 +67,13 @@ export type CompareGrade = {
   a: PatternRef;
   b: PatternRef;
   why: string;
+  /**
+   * The second question, asked before the patterns are revealed: name the
+   * shared pattern (same) or the first example's pattern (different).
+   * Comparing works best when the student says what is shared, and is told
+   * the principle afterwards.
+   */
+  followUp: { question: string; options: { id: string; name: string }[]; answerId: string };
 };
 
 export type ApplyGrade = {
@@ -588,7 +595,16 @@ export function gradeItem(itemId: string, optionId: string, ms: number): Graded 
           { pattern: pb, event: { type: "compare", correct, other: pa } },
         ];
     const explain = why || (same ? a.idea : `${a.name}: ${a.idea} ${b.name}: ${b.idea}`);
-    return { grade: { kind: "compare", correct, same, a, b, why: explain }, effects, from: "drill" };
+    // Options for the follow-up: the right pattern, the other side's (a useful contrast), and patterns that fit neither.
+    const fr = rng(`${id}~follow`);
+    const others = shuffle(distractorPool([pa, pb]), fr).slice(0, same ? 3 : 2);
+    const followIds = shuffle([pa, ...(same ? [] : [pb]), ...others], fr);
+    const followUp = {
+      question: same ? "What do the two share?" : "Which pattern is the first one?",
+      options: followIds.map((pid) => ({ id: pid, name: patternById.get(pid)!.name })),
+      answerId: pa,
+    };
+    return { grade: { kind: "compare", correct, same, a, b, why: explain, followUp }, effects, from: "drill" };
   }
 
   if (!optionsFor(source, id).includes(optionId)) return { error: "That answer couldn't be read." };

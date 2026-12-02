@@ -65,6 +65,9 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   const [error, setError] = useState<string | null>(null);
   const shownAt = useRef(0);
   const [typed, setTyped] = useState("");
+  /** The answer to a pair's follow-up question ("what do they share?"). */
+  const [followChosen, setFollowChosen] = useState<string | null>(null);
+  const firstFollow = useRef<HTMLButtonElement>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const nextBtn = useRef<HTMLButtonElement>(null);
   const recorded = useRef<SpotItem[] | null>(null);
@@ -121,6 +124,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   );
 
   const next = useCallback(() => {
+    setFollowChosen(null);
     setTyped("");
     setInputError(null);
     setCurrent(null);
@@ -128,8 +132,26 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   }, []);
 
   useEffect(() => {
-    if (current) nextBtn.current?.focus();
-  }, [current]);
+    if (!current) return;
+    if (current.result.grade.kind === "compare" && !followChosen) firstFollow.current?.focus();
+    else nextBtn.current?.focus();
+  }, [current, followChosen]);
+
+  // Keys 1 to 4 also answer a pair's follow-up question.
+  useEffect(() => {
+    const g = current?.result.grade;
+    if (!g || g.kind !== "compare" || followChosen) return;
+    const follow = g.followUp;
+    function onKey(e: KeyboardEvent) {
+      const n = Number(e.key);
+      if (n >= 1 && n <= follow.options.length && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setFollowChosen(follow.options[n - 1].id);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [current, followChosen]);
 
   // Keys 1 to 4 pick an option, so fast answers aren't slowed by the mouse.
   useEffect(() => {
@@ -299,16 +321,35 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
           ) : (
             <>
               <p className="font-semibold">
-                {g.correct ? "Yes" : "Not quite"}: {g.same ? `the same pattern, ${g.a.name}` : `different patterns, ${g.a.name} and ${g.b.name}`}{" "}
+                {g.correct ? "Yes" : "Not quite"}: {g.same ? "the same pattern underneath." : "different patterns underneath."}{" "}
                 <span className="font-normal text-[var(--muted)]">· {secs(current!.ms)}</span>
               </p>
-              <p className="text-sm">{g.why}</p>
+              {!followChosen ? (
+                <div className="mt-2">
+                  <p className="text-sm font-medium">{g.followUp.question}</p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {g.followUp.options.map((o, k) => (
+                      <button key={o.id} type="button" className="option bg-[var(--bg)]" onClick={() => setFollowChosen(o.id)} ref={k === 0 ? firstFollow : undefined}>
+                        <span className="mr-2 text-sm tabular-nums text-[var(--muted)]">{k + 1}</span>
+                        {o.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm">
+                    {followChosen === g.followUp.answerId ? "Right" : "Not quite"}: {g.same ? `both are ${g.a.name}.` : `the first is ${g.a.name}, the second ${g.b.name}.`}
+                  </p>
+                  <p className="text-sm">{g.why}</p>
+                </>
+              )}
             </>
           )}
           <Updates updates={r!.updates} />
         </div>
       )}
-      {current && (
+      {current && (current.result.grade.kind !== "compare" || followChosen) && (
         <button ref={nextBtn} type="button" className="btn" onClick={next}>
           {i + 1 < items.length ? "Next" : "See results"}
         </button>

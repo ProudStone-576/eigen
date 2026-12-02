@@ -34,7 +34,7 @@ comes back later in the same drill), and explanations for wrong picks.
    about 80% first-try accuracy overall.
 6. **[Done] "Where else?" as a question** (Moderate). Ask "where else have you seen this?" first, then show
    the links. Learned sections first, at most one forward link. File: `components/patterns/WhereElse.tsx`.
-7. **"Same or different?" asks what is shared** (Moderate). After the answer, ask the student to pick
+7. **[Done] "Same or different?" asks what is shared** (Moderate). After the answer, ask the student to pick
    the shared idea, then state the principle.
 8. **Review schedule knows the exam date** (Moderate). Best gap is ~20–40% of time-to-test for near
    exams, ~5–10% for far ones. Cap intervals by the student's exam date. Log accuracy + response time

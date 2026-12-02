@@ -496,6 +496,27 @@ describe("generated examples", () => {
   });
 });
 
+describe("same-or-different follow-up", () => {
+  it("asks for the shared (or first) pattern, with the right one among the options", () => {
+    for (const seed of seeds.slice(0, 10)) {
+      for (const item of buildDrill(seed, fresh()).filter((d) => d.kind === "compare")) {
+        const g = gradeItem(item.id, "same", 1000);
+        if ("error" in g || g.grade.kind !== "compare") throw new Error("not a pair");
+        const gr = g.grade;
+        const f = gr.followUp;
+        expect(f.answerId).toBe(gr.a.id);
+        expect(f.options.map((o) => o.id)).toContain(f.answerId);
+        expect(new Set(f.options.map((o) => o.id)).size).toBe(4);
+        expect(f.question).toBe(gr.same ? "What do the two share?" : "Which pattern is the first one?");
+        if (!gr.same) expect(f.options.map((o) => o.id)).toContain(gr.b.id);
+        // Only one option fits the first example (the others are its partner, or fit neither).
+        const fits = f.options.filter((o) => o.id === gr.a.id || (gr.same && areNear(o.id, gr.a.id)));
+        expect(fits.map((o) => o.id)).toEqual([gr.a.id]);
+      }
+    }
+  });
+});
+
 describe("near misses", () => {
   it("offer the look-alike as a wrong option, with exactly one right answer, on every pair side", () => {
     CONTRAST_PAIRS.forEach((pair, i) => {
