@@ -28,7 +28,7 @@ comes back later in the same drill), and explanations for wrong picks.
 
 ## Do next
 
-5. **Look-alike wrong options once a pattern is recognised** (Moderate). Today near patterns are never
+5. **[Done] Look-alike wrong options once a pattern is recognised** (Moderate). Today near patterns are never
    offered as wrong answers, which makes items easy. Keep that rule for new patterns; once a pattern
    is LANDED, allow a near pattern as a wrong option on examples that clearly fit only one. Aim for
    about 80% first-try accuracy overall.

@@ -21,7 +21,7 @@ import { hintFor, tutorEnabled, type HintResult } from "@/lib/tutor";
 import { nextPracticeQuestion, type PracticeQuestion } from "@/lib/learning/practice";
 import { buildExam, gradeExam, type ExamAnswer, type ExamPaper, type ExamResult } from "@/lib/learning/exam";
 import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, QUICK_MS, retryItem, transferSeed, type SpotItem } from "@/lib/patterns/drill";
-import { loadPatternProgress, notesOn, recordDrillAnswer, recordNote, recordTransfer, transferTaken } from "@/lib/patterns/store";
+import { loadPatternProgress, notesOn, recentAccuracy, recordDrillAnswer, recordNote, recordTransfer, transferTaken } from "@/lib/patterns/store";
 import { checkExample, WILD_MAX, WILD_MIN, WILD_PER_DAY } from "@/lib/patterns/wild";
 import { patternById } from "@/lib/patterns/catalogue";
 import { subjectsNeeded } from "@/lib/patterns/rules";
@@ -230,8 +230,8 @@ export async function startSpotDrill(input: { day: string; round: number }): Pro
   const l = await learner();
   if ("error" in l) return l;
   const round = Number.isInteger(input.round) && input.round >= 0 && input.round < 100 ? input.round : 0;
-  const [opened, { map, stored }] = await Promise.all([openedSections(l.user.id), loadPatternProgress(l.user.id)]);
-  return { items: buildDrill(drillSeed(l.user.id, dayOf(input.day), round), { opened, progress: map, now: new Date() }), stored };
+  const [opened, { map, stored }, accuracy] = await Promise.all([openedSections(l.user.id), loadPatternProgress(l.user.id), recentAccuracy(l.user.id)]);
+  return { items: buildDrill(drillSeed(l.user.id, dayOf(input.day), round), { opened, progress: map, now: new Date(), recentAccuracy: accuracy }), stored };
 }
 
 /** Grade one drill answer, save it and move the patterns it touches up (or down) the ladder. */

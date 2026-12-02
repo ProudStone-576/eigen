@@ -98,15 +98,18 @@ type Single =
   | { kind: "e"; pattern: Pattern; example: number }
   | { kind: "g"; pattern: Pattern; template: number; variant: number }
   | { kind: "s"; nodeId: string }
-  | { kind: "t"; pattern: Pattern; example: number };
+  | { kind: "t"; pattern: Pattern; example: number }
+  /** One side of a look-alike pair, offered with its look-alike as a wrong option (a near miss). */
+  | { kind: "n"; pair: number; side: 0 | 1 };
 type Source = Single | { kind: "c"; a: Single; b: Single } | { kind: "x"; pair: number } | { kind: "a"; pattern: Pattern; template: number; variant: number };
 
 const trackOf = new Map(course.units.flatMap((u) => u.nodes.map((n) => [n.id, u.track] as const)));
 
 /** The pattern a single example is about. */
-const patternOfSingle = (s: Single): string => (s.kind === "s" ? patternsOf(s.nodeId)[0] : s.pattern.id);
+const sideOf = (pair: number, side: 0 | 1) => (side === 0 ? CONTRAST_PAIRS[pair].a : CONTRAST_PAIRS[pair].b);
+const patternOfSingle = (s: Single): string => (s.kind === "s" ? patternsOf(s.nodeId)[0] : s.kind === "n" ? sideOf(s.pair, s.side).pattern : s.pattern.id);
 /** Patterns that must not appear as wrong options, because they fit too. */
-const fitsOf = (s: Single): string[] => (s.kind === "s" ? patternsOf(s.nodeId) : [s.pattern.id]);
+const fitsOf = (s: Single): string[] => (s.kind === "s" ? patternsOf(s.nodeId) : [patternOfSingle(s)]);
 const subjectOfSingle = (s: Single): string => (s.kind === "s" ? (trackOf.get(s.nodeId) ?? EVERYDAY) : EVERYDAY);
 function textOf(s: Single): string {
   switch (s.kind) {
@@ -118,9 +121,12 @@ function textOf(s: Single): string {
       return TRANSFER_EXAMPLES[s.pattern.id][s.example];
     case "s":
       return firstSentence(getNode(s.nodeId)!.summary);
+    case "n":
+      return sideOf(s.pair, s.side).text;
   }
 }
-const keyOf = (s: Single): string => (s.kind === "s" ? `s.${s.nodeId}` : s.kind === "g" ? `g.${s.pattern.id}.${s.template}.${s.variant}` : `${s.kind}.${s.pattern.id}.${s.example}`);
+const keyOf = (s: Single): string =>
+  s.kind === "s" ? `s.${s.nodeId}` : s.kind === "g" ? `g.${s.pattern.id}.${s.template}.${s.variant}` : s.kind === "n" ? `n.${s.pair}.${s.side}` : `${s.kind}.${s.pattern.id}.${s.example}`;
 /** "subject|item": what "automatic in three subjects" counts. */
 export const itemKey = (s: Single) => `${subjectOfSingle(s)}|${keyOf(s)}`;
 
@@ -131,7 +137,7 @@ export const itemKey = (s: Single) => `${subjectOfSingle(s)}|${keyOf(s)}`;
  */
 export function examplePrefix(itemId: string): string | null {
   const p = String(itemId).split("~");
-  if (p[0] !== "spot" || !["e", "g", "s", "t"].includes(p[1]) || p.length < 4) return null;
+  if (p[0] !== "spot" || !["e", "g", "s", "t", "n"].includes(p[1]) || p.length < 4) return null;
   return p.slice(0, -1).join("~") + "~";
 }
 
@@ -140,6 +146,10 @@ const leadOf = (s: Source): string => (s.kind === "c" ? patternOfSingle(s.a) : s
 
 function parseSingle(key: string): Single | null {
   const p = key.split(".");
+  if (p[0] === "n" && p.length === 3) {
+    const [pair, side] = [Number(p[1]), Number(p[2])];
+    return Number.isInteger(pair) && CONTRAST_PAIRS[pair] && (side === 0 || side === 1) ? { kind: "n", pair, side } : null;
+  }
   if (p[0] === "g" && p.length === 4) {
     const pattern = patternById.get(p[1]);
     const [template, variant] = [Number(p[2]), Number(p[3])];
@@ -163,6 +173,8 @@ function idOf(s: Source, seed: string): string {
       return `spot~${s.kind}~${s.pattern.id}~${s.example}~${seed}`;
     case "g":
       return `spot~g~${s.pattern.id}~${s.template}~${s.variant}~${seed}`;
+    case "n":
+      return `spot~n~${s.pair}~${s.side}~${seed}`;
     case "s":
       return `spot~s~${s.nodeId}~${seed}`;
     case "c":
@@ -179,6 +191,10 @@ function parse(id: string): { source: Source; seed: string } | null {
   if (p[0] !== "spot" || p.some((x) => x === "")) return null;
   if ((p[1] === "e" || p[1] === "t") && p.length === 5) {
     const s = parseSingle(`${p[1]}.${p[2]}.${p[3]}`);
+    return s ? { source: s, seed: p[4] } : null;
+  }
+  if (p[1] === "n" && p.length === 5) {
+    const s = parseSingle(`n.${p[2]}.${p[3]}`);
     return s ? { source: s, seed: p[4] } : null;
   }
   if (p[1] === "g" && p.length === 6) {
@@ -220,6 +236,12 @@ const COMPARE_OPTIONS = [
 
 function optionsFor(s: Single, id: string): string[] {
   const r = rng(id);
+  if (s.kind === "n") {
+    // A near miss: the look-alike is one of the wrong options; the others fit neither.
+    const lookalike = sideOf(s.pair, s.side === 0 ? 1 : 0).pattern;
+    const wrong = shuffle(distractorPool([patternOfSingle(s), lookalike]), r).slice(0, OPTIONS - 2);
+    return shuffle([patternOfSingle(s), lookalike, ...wrong], r);
+  }
   const wrong = shuffle(distractorPool(fitsOf(s)), r).slice(0, OPTIONS - 1);
   return shuffle([patternOfSingle(s), ...wrong], r);
 }
@@ -260,7 +282,22 @@ export type DrillInput = {
   progress: Map<string, PatternState>;
   now: Date;
   size?: number;
+  /**
+   * Share of right answers in the student's recent drills (null if too few to
+   * tell). Near misses are added when it runs high, so the drill stays at
+   * roughly 80% right: hard enough to learn from, easy enough to keep going.
+   */
+  recentAccuracy?: number | null;
 };
+
+/** Near-miss items in a drill, by recent accuracy. */
+export function nearMissCount(accuracy: number | null | undefined): number {
+  if (accuracy === null || accuracy === undefined) return 1;
+  if (accuracy >= 0.9) return 5;
+  if (accuracy >= 0.85) return 3;
+  if (accuracy >= 0.75) return 2;
+  return 0;
+}
 
 /** Mix-ups worked on in one drill (each takes a pair and a spot). */
 const MAX_MIXUPS = 3;
@@ -367,10 +404,25 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
     out.push(problemFor(id, r));
   }
 
-  // 4. Reviews that are due.
+  // 4. Near misses: a recognised pattern offered beside its look-alike, from examples written to fit only one of the two.
+  const usedPairs = new Set(out.flatMap((s) => (s.kind === "x" ? [s.pair] : [])));
+  const nearMisses = shuffle(
+    CONTRAST_PAIRS.flatMap((pair, i) => ([0, 1] as const).map((side) => ({ pair: i, side, pattern: (side === 0 ? pair.a : pair.b).pattern }))),
+    r,
+  ).filter((n) => ["LANDED", "SOLID"].includes(state(n.pattern).status));
+  let near = 0;
+  for (const n of nearMisses) {
+    if (near >= nearMissCount(input.recentAccuracy)) break;
+    if (usedPairs.has(n.pair)) continue;
+    usedPairs.add(n.pair);
+    out.push({ kind: "n", pair: n.pair, side: n.side });
+    near++;
+  }
+
+  // 5. Reviews that are due.
   for (const id of byStatus((p) => isPatternDue(p, input.now)).slice(0, MAX_DUE)) spot(id);
 
-  // 4. Patterns still being learned, the least automatic first; then one of them also as a same-pattern pair.
+  // 6. Patterns still being learned, the least automatic first; then one of them also as a same-pattern pair.
   const building = byStatus((p) => p.status === "EDGE" || p.status === "LANDED").sort((x, y) => state(x).automaticIn.length - state(y).automaticIn.length);
   for (const id of building.slice(0, MAX_BUILDING)) spot(id);
   for (const id of [...building, ...ids].slice(0, SAME_PAIRS_PER_DRILL)) {
@@ -379,10 +431,10 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
     if (a && b) out.push({ kind: "c", a, b });
   }
 
-  // 5. A few new ones.
+  // 7. A few new ones.
   for (const id of byStatus((p) => p.status === "UNKNOWN").slice(0, NEW_PER_DRILL)) spot(id);
 
-  // 6. Fill with variety, one example per pattern per pass: patterns met before first (to keep them fresh), then new ones.
+  // 8. Fill with variety, one example per pattern per pass: patterns met before first (to keep them fresh), then new ones.
   const seenFirst = [...byStatus((p) => p.status !== "UNKNOWN"), ...byStatus((p) => p.status === "UNKNOWN")];
   const present = (id: string) =>
     out.some((s) =>
@@ -551,7 +603,11 @@ export function gradeItem(itemId: string, optionId: string, ms: number): Graded 
     answer: ref(answerId),
     also: source.kind === "s" ? patternsOf(source.nodeId).slice(1).map((p) => ({ id: p, name: patternById.get(p)!.name })) : [],
     seeAlso,
-    whyNot: correct ? null : whyNot(optionId, answerId),
+    whyNot: correct
+      ? null
+      : source.kind === "n" && optionId === sideOf(source.pair, source.side === 0 ? 1 : 0).pattern
+        ? `${whyNot(optionId, answerId)} ${CONTRAST_PAIRS[source.pair].why}`
+        : whyNot(optionId, answerId),
   };
   if (source.kind === "t") return { grade, effects: [], from: "transfer" };
   const time = Number.isFinite(ms) ? Math.max(0, ms) : Infinity;

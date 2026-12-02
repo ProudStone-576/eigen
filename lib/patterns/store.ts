@@ -304,3 +304,14 @@ export async function exportPatternData(userId: string) {
     return { patternProgress, patternAttempts, patternNotes };
   });
 }
+
+/** Share of right drill answers over the last 7 days, or null with fewer than 20 to go on. */
+export async function recentAccuracy(userId: string): Promise<number | null> {
+  return orNothing<number | null>(null, async () => {
+    const since = new Date(Date.now() - 7 * 86_400_000);
+    const rows = await prisma.patternAttempt.groupBy({ by: ["correct"], where: { userId, source: "drill", createdAt: { gte: since } }, _count: { _all: true } });
+    const right = rows.find((r) => r.correct)?._count._all ?? 0;
+    const total = rows.reduce((n, r) => n + r._count._all, 0);
+    return total >= 20 ? right / total : null;
+  });
+}

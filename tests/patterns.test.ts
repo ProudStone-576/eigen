@@ -14,6 +14,7 @@ import {
   gradeItem,
   retryItem,
   whyNot,
+  nearMissCount,
   monthOf,
   sectionsWith,
   DRILL_SIZE,
@@ -492,6 +493,41 @@ describe("generated examples", () => {
     expect(examplePrefix("spot~e~symmetry~1~q")).toBe("spot~e~symmetry~1~");
     expect(examplePrefix("spot~x~3~abc")).toBeNull();
     expect(examplePrefix("spot~c~e.a.0~e.b.1~abc")).toBeNull();
+  });
+});
+
+describe("near misses", () => {
+  it("offer the look-alike as a wrong option, with exactly one right answer, on every pair side", () => {
+    CONTRAST_PAIRS.forEach((pair, i) => {
+      for (const side of [0, 1] as const) {
+        const [mine, other] = side === 0 ? [pair.a, pair.b] : [pair.b, pair.a];
+        const id = `spot~n~${i}~${side}~seed${i}`;
+        const right: string[] = [];
+        const options = PATTERNS.map((p) => p.id).filter((pid) => !("error" in gradeItem(id, pid, 1000)));
+        expect(options, id).toHaveLength(4);
+        expect(options).toContain(other.pattern);
+        for (const o of options) {
+          const g = gradeItem(id, o, 1000);
+          if ("error" in g || g.grade.kind !== "spot") throw new Error("not a spot item");
+          if (g.grade.correct) right.push(o);
+          if (o === other.pattern) expect(g.grade.whyNot, id).toContain(pair.why);
+          // The two plain wrong options fit neither side, not even nearly.
+          if (o !== mine.pattern && o !== other.pattern) expect([mine.pattern, other.pattern].some((f) => areNear(f, o)), `${id}: ${o}`).toBe(false);
+        }
+        expect(right, id).toEqual([mine.pattern]);
+      }
+    });
+  });
+
+  it("appear only for recognised patterns, more when accuracy runs high", () => {
+    expect([null, 0.6, 0.78, 0.86, 0.95].map(nearMissCount)).toEqual([1, 0, 2, 3, 5]);
+    const none = buildDrill(seeds[0], fresh({ recentAccuracy: 0.95 }));
+    expect(none.some((d) => d.id.startsWith("spot~n~"))).toBe(false);
+    const progress = new Map<string, PatternState>(PATTERNS.map((p) => [p.id, { ...FRESH_PATTERN, status: "LANDED", run: 2 }]));
+    for (const [acc, want] of [[0.95, 5], [0.8, 2], [0.6, 0]] as const) {
+      const drill = buildDrill(seeds[1], fresh({ progress, recentAccuracy: acc }));
+      expect(drill.filter((d) => d.id.startsWith("spot~n~")).length, String(acc)).toBe(want);
+    }
   });
 });
 
