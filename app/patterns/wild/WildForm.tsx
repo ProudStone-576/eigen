@@ -3,11 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { addWildNote, type WildResult } from "@/app/actions";
+import { studyDay } from "@/lib/patterns/day";
 
-const localDay = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const localDay = () => studyDay();
 
 const TONE: Record<WildResult["verdict"], string> = { fits: "feedback-ok", partly: "feedback-warn", no: "feedback-bad", unchecked: "feedback-warn" };
 const HEAD: Record<WildResult["verdict"], string> = { fits: "That fits.", partly: "Partly there.", no: "Not quite this pattern.", unchecked: "Saved." };

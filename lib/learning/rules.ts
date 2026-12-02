@@ -106,16 +106,29 @@ export function isDue(p: Progress, now: Date): boolean {
 
 export const XP = { check: 10, resolved: 15, produce: 25, review: 5, testout: 40, practice: 3, mastered: 30 } as const;
 
-/** Calendar day in the student's timezone, as YYYY-MM-DD. */
+/**
+ * A study day starts at 4 a.m., not midnight: practice at 1 a.m. still counts
+ * for the day before, so nothing rewards staying up past midnight to "start"
+ * tomorrow's streak. Sleep is part of learning.
+ */
+export const DAY_STARTS_AT_HOUR = 4;
+
+/** Study day in the student's timezone, as YYYY-MM-DD (days start at DAY_STARTS_AT_HOUR). */
 export function localDay(now: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const shifted = new Date(now.getTime() - DAY_STARTS_AT_HOUR * 3_600_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(shifted);
 }
 
+/**
+ * Consecutive study days. One missed day is forgiven (the streak carries on),
+ * so a single bad night or a busy day doesn't wipe weeks of practice; two in a
+ * row start it again.
+ */
 export function nextStreak(lastActiveOn: string | null, today: string, streakDays: number): number {
   if (lastActiveOn === today) return streakDays;
   if (lastActiveOn) {
     const gap = (Date.parse(today) - Date.parse(lastActiveOn)) / DAY_MS;
-    if (gap === 1) return streakDays + 1;
+    if (gap === 1 || gap === 2) return streakDays + 1;
   }
   return 1;
 }

@@ -142,3 +142,23 @@ export function transferResults(rows: AttemptRow[]): TransferResult[] {
 }
 
 export const STATUS_ORDER: Status[] = ["MISCONCEPTION", "EDGE", "LANDED", "SOLID", "UNKNOWN"];
+
+// ---------- XP ----------
+
+/**
+ * XP rewards steps up the ladder, not the number of answers: rewards for mere
+ * activity tend to undermine motivation, rewards for real progress don't.
+ */
+export const XP_PATTERN = { recognised: 2, automatic: 10, review: 2, cleared: 5, wild: 5 } as const;
+
+/** XP for what an answer achieved: a pattern recognised, made automatic, kept automatic at a longer gap, or a mix-up cleared. */
+export function xpForChanges(changes: { before: PatternState; after: PatternState }[]): number {
+  let xp = 0;
+  for (const { before, after } of changes) {
+    if (before.status === "MISCONCEPTION" && after.status !== "MISCONCEPTION") xp += XP_PATTERN.cleared;
+    else if (after.status === "SOLID" && before.status !== "SOLID") xp += XP_PATTERN.automatic;
+    else if (after.status === "LANDED" && (before.status === "UNKNOWN" || before.status === "EDGE")) xp += XP_PATTERN.recognised;
+    else if (after.status === "SOLID" && before.status === "SOLID" && after.intervalDays > before.intervalDays) xp += XP_PATTERN.review;
+  }
+  return xp;
+}

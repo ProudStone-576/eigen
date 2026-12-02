@@ -4,16 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gradeSpotAnswer, startSpotDrill } from "@/app/actions";
 import { MathText } from "@/components/MathText";
+import { isLate, studyDay } from "@/lib/patterns/day";
 import type { SpotItem } from "@/lib/patterns/drill";
 import type { DrillAnswer, PatternUpdate } from "@/lib/patterns/report";
 
 type Answer = { item: SpotItem; chosen: string; ms: number; result: DrillAnswer };
 type Saved = { right: number; total: number; quick: number; rounds: number };
 
-const localDay = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const localDay = () => studyDay();
 const KEY = (day: string) => `eigen.spot.${day}`;
 /** At most this many missed patterns come back within one drill, each this many items later. */
 const MAX_AGAIN = 5;
@@ -74,7 +72,11 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   /** Items added after a miss ("another look"), so they can be labelled and capped. */
   const againIds = useRef(new Set<string>());
 
-  useEffect(() => setSaved(readSaved(day)), [day]);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setSaved(readSaved(day));
+    setLate(isLate());
+  }, [day]);
 
   const start = useCallback(async () => {
     setError(null);
@@ -199,6 +201,11 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
           <li>Go with your first instinct. A fast right answer counts as automatic: about {quickMs / 1000} seconds for a short example, a little longer for long ones.</li>
           <li>Keys 1 to 4 pick an answer; Enter moves on.</li>
         </ul>
+        {late && (
+          <p className="feedback feedback-warn text-sm">
+            It&rsquo;s late. Sleep is part of revision: what you practised today settles in overnight. One short round at most, then bed. It still counts for today.
+          </p>
+        )}
         {saved && (
           <p className="text-sm">
             Today so far: {saved.right} of {saved.total} right, {saved.quick} automatic, over {saved.rounds} round{saved.rounds === 1 ? "" : "s"}.

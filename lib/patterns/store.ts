@@ -6,6 +6,7 @@ import { safeTimeZone } from "@/lib/learning/progress";
 import { PATTERNS } from "./catalogue";
 import { availableSubjects, examplePrefix, type Effect, type ItemGrade } from "./drill";
 import { applyPattern, FRESH_PATTERN, type PatternEvent, type PatternState } from "./rules";
+import { XP_PATTERN, xpForChanges } from "./report";
 
 /**
  * The only write path for pattern progress: record the answer, apply the
@@ -16,7 +17,6 @@ import { applyPattern, FRESH_PATTERN, type PatternEvent, type PatternState } fro
  * so the drill still works; it just isn't remembered.
  */
 
-export const XP_PATTERN = { correct: 1, automatic: 10, wild: 5 } as const;
 
 /** Prisma's "table or column does not exist": the migration hasn't been applied yet. */
 export function isMissingTable(e: unknown): boolean {
@@ -114,8 +114,7 @@ export async function recordDrillAnswer(args: {
         }
       }
 
-      const becameAutomatic = changes.filter((c) => c.after.status === "SOLID" && c.before.status !== "SOLID").length;
-      const xpGained = repeat || !args.grade.correct ? 0 : XP_PATTERN.correct + becameAutomatic * XP_PATTERN.automatic;
+      const xpGained = repeat ? 0 : xpForChanges(changes);
       await countDay(tx, args.userId, xpGained, args.timeZone);
       return { saved: true, repeat, fresh, changes, xpGained };
     }),

@@ -48,7 +48,7 @@ comes back later in the same drill), and explanations for wrong picks.
 
 11. **[Done, length part] Fairer 5-second rule** (Moderate). Comparing to each student's own speed is still to do. The clock partly measures reading speed. Scale the limit by
     item length, or compare to each student's own speed. Use speed to set review dates.
-12. **Protect sleep and soften streaks** (Strong for sleep). No late-night nudges; start the app's day
+12. **[Done] Protect sleep and soften streaks** (Strong for sleep). No late-night nudges; start the app's day
     around 4 a.m., not midnight; let a streak survive a missed day (freeze days or weekly targets).
     Give XP for mastery steps, not for volume. No public leaderboards.
 13. **Catch confident errors** (Early). Sometimes ask "how sure are you?"; confident mistakes get

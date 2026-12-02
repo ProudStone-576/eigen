@@ -4,13 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { startPatternTest, submitPatternTest, type PatternTestResult } from "@/app/actions";
 import { MathText } from "@/components/MathText";
+import { studyDay } from "@/lib/patterns/day";
 import type { SpotItem } from "@/lib/patterns/drill";
 import { parseAnswer } from "@/lib/patterns/problems";
 
-const localDay = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const localDay = () => studyDay();
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const monthName = (month: string) => new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 

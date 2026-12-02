@@ -29,7 +29,7 @@ import { TEMPLATES, generate } from "@/lib/patterns/generators";
 import { PROBLEMS, PROBLEM_VARIANTS, checkNumber, makeProblem, parseAnswer } from "@/lib/patterns/problems";
 import { FIGURES, drawFigure } from "@/lib/patterns/figures";
 import { quickLimit, fitToExam, applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
-import { describeChanges, updateMessage } from "@/lib/patterns/report";
+import { describeChanges, updateMessage, XP_PATTERN, xpForChanges } from "@/lib/patterns/report";
 
 const plain = (t: string) => !/[$\t\n\r]/.test(t);
 const opened = allNodes.map((n) => n.id);
@@ -284,6 +284,17 @@ describe("pattern ladder", () => {
     const p = run([spot(true, 1000, "Everyday|e.a.0"), spot(true, 1000, "Statistics|s.x"), { type: "wild", fits: true, key: "Real life|w.1" }]);
     expect(p.status).toBe("SOLID");
     expect(run([{ type: "wild", fits: false, key: "Real life|w.1" }]).status).toBe("UNKNOWN");
+  });
+
+  it("gives XP for steps up the ladder, not for answering", () => {
+    const edge: PatternState = { ...FRESH_PATTERN, status: "EDGE", run: 1 };
+    const landed: PatternState = { ...edge, status: "LANDED", run: 2 };
+    const solid: PatternState = { ...landed, status: "SOLID", intervalDays: 1 };
+    expect(xpForChanges([{ before: edge, after: { ...edge, run: 2 } }])).toBe(0); // right, but no step
+    expect(xpForChanges([{ before: edge, after: landed }])).toBe(XP_PATTERN.recognised);
+    expect(xpForChanges([{ before: landed, after: solid }])).toBe(XP_PATTERN.automatic);
+    expect(xpForChanges([{ before: solid, after: { ...solid, intervalDays: 2 } }])).toBe(XP_PATTERN.review);
+    expect(xpForChanges([{ before: { ...edge, status: "MISCONCEPTION" }, after: landed }])).toBe(XP_PATTERN.cleared);
   });
 
   it("explains each change in plain words", () => {

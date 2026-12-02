@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apply, FRESH, isDue, isUnlocked, nextInterval, nextStreak, type LearningEvent, type Progress } from "@/lib/learning/rules";
+import { apply, FRESH, isDue, isUnlocked, localDay, nextInterval, nextStreak, type LearningEvent, type Progress } from "@/lib/learning/rules";
 
 const now = new Date("2026-10-19T12:00:00Z");
 const run = (events: LearningEvent[], start: Progress = FRESH) => events.reduce((p, e) => apply(p, e, now), start);
@@ -60,7 +60,17 @@ describe("unlock and streak", () => {
   it("counts consecutive days", () => {
     expect(nextStreak("2026-10-18", "2026-10-19", 3)).toBe(4);
     expect(nextStreak("2026-10-19", "2026-10-19", 3)).toBe(3);
-    expect(nextStreak("2026-10-16", "2026-10-19", 3)).toBe(1);
+    expect(nextStreak("2026-10-17", "2026-10-19", 3)).toBe(4); // one missed day is forgiven
+    expect(nextStreak("2026-10-16", "2026-10-19", 3)).toBe(1); // two are not
     expect(nextStreak(null, "2026-10-19", 0)).toBe(1);
+  });
+});
+
+describe("study day", () => {
+  it("starts at 4 a.m. local time, so late-night practice counts for the day before", () => {
+    expect(localDay(new Date("2026-12-02T01:30:00Z"), "UTC")).toBe("2026-12-01");
+    expect(localDay(new Date("2026-12-02T04:30:00Z"), "UTC")).toBe("2026-12-02");
+    // 1 a.m. in Kolkata (UTC+5:30) is still the previous study day.
+    expect(localDay(new Date("2026-12-01T19:30:00Z"), "Asia/Kolkata")).toBe("2026-12-01");
   });
 });
