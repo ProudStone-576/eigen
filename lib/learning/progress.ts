@@ -64,7 +64,7 @@ export type GradeResult = Grade & {
   mastered?: boolean;
 };
 
-function safeTimeZone(tz: string | undefined): string {
+export function safeTimeZone(tz: string | undefined): string {
   try {
     if (tz) {
       new Intl.DateTimeFormat("en-CA", { timeZone: tz });

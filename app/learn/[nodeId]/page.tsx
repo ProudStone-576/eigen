@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { patternById } from "@/lib/patterns/catalogue";
 import { patternsOf } from "@/lib/patterns/tags";
+import { WhereElse } from "@/components/patterns/WhereElse";
 import { requireOrg } from "@/lib/auth/context";
 import { opensEverySection } from "@/lib/auth/permissions";
 import { notFound } from "next/navigation";
@@ -117,6 +118,7 @@ export default async function LessonPage({ params }: { params: Promise<{ nodeId:
         tutor={tutorEnabled()}
         figure={<FigurePlate spec={spec} number={`${at.number}.1`} caption={introCaption(spec)} />}
       />
+      <WhereElse nodeId={node.id} opened={new Set([...progress.entries()].filter(([, p]) => p.status !== "UNKNOWN").map(([id]) => id))} />
       {prev && (
         <Link href={`/learn/${prev.id}`} className="mt-10 block text-sm text-[var(--muted)] hover:text-[var(--fg)]">
           ← {sectionNumber(prev.id)} {prev.title}

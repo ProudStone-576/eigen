@@ -17,10 +17,15 @@ import { revalidatePath } from "next/cache";
 import { course } from "@/lib/content";
 import { loadProgress, submitAnswer, type GradeResult } from "@/lib/learning/progress";
 import type { Response } from "@/lib/check";
-import { hintFor, type HintResult } from "@/lib/tutor";
+import { hintFor, tutorEnabled, type HintResult } from "@/lib/tutor";
 import { nextPracticeQuestion, type PracticeQuestion } from "@/lib/learning/practice";
 import { buildExam, gradeExam, type ExamAnswer, type ExamPaper, type ExamResult } from "@/lib/learning/exam";
-import { buildDrill, drillSeed, gradeSpot, type SpotGrade, type SpotItem } from "@/lib/patterns/drill";
+import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, QUICK_MS, transferSeed, type SpotItem } from "@/lib/patterns/drill";
+import { loadPatternProgress, notesOn, recordDrillAnswer, recordNote, recordTransfer, transferTaken } from "@/lib/patterns/store";
+import { checkExample, WILD_MAX, WILD_MIN, WILD_PER_DAY } from "@/lib/patterns/wild";
+import { patternById } from "@/lib/patterns/catalogue";
+import { subjectsNeeded } from "@/lib/patterns/rules";
+import { describeChanges, updateMessage, type DrillAnswer } from "@/lib/patterns/report";
 
 export type FormState = { error: string | null };
 
@@ -212,24 +217,157 @@ export async function nextPractice(input: { nodeId: string; index: number }): Pr
   return nextPracticeQuestion(user.id, String(input.nodeId), index, orgId, openAll);
 }
 
-/** Today's "Spot the pattern" drill. `day` is the student's local date, so the drill changes at their midnight. */
-export async function startSpotDrill(input: { day: string; round: number }): Promise<{ items: SpotItem[] } | { error: string }> {
-  const l = await learner();
-  if ("error" in l) return l;
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(input.day)) ? String(input.day) : new Date().toISOString().slice(0, 10);
-  const round = Number.isInteger(input.round) && input.round >= 0 && input.round < 100 ? input.round : 0;
-  const progress = await loadProgress(l.user.id);
-  const opened = [...progress.entries()].filter(([, p]) => p.status !== "UNKNOWN").map(([id]) => id);
-  return { items: buildDrill(drillSeed(l.user.id, day, round), opened) };
+/** Sections the student has opened: their pattern examples join the drill. */
+async function openedSections(userId: string): Promise<string[]> {
+  const progress = await loadProgress(userId);
+  return [...progress.entries()].filter(([, p]) => p.status !== "UNKNOWN").map(([id]) => id);
 }
 
-/** Grade one drill answer. Nothing is stored: the drill is practice for the eye, not a test. */
-export async function gradeSpotAnswer(input: { itemId: string; optionId: string }): Promise<SpotGrade | { error: string }> {
+const dayOf = (day: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? String(day) : new Date().toISOString().slice(0, 10));
+
+/** Today's "Spot the pattern" drill, chosen from the student's pattern progress. `day` is their local date, so it changes at their midnight. */
+export async function startSpotDrill(input: { day: string; round: number }): Promise<{ items: SpotItem[]; stored: boolean } | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const round = Number.isInteger(input.round) && input.round >= 0 && input.round < 100 ? input.round : 0;
+  const [opened, { map, stored }] = await Promise.all([openedSections(l.user.id), loadPatternProgress(l.user.id)]);
+  return { items: buildDrill(drillSeed(l.user.id, dayOf(input.day), round), { opened, progress: map, now: new Date() }), stored };
+}
+
+/** Grade one drill answer, save it and move the patterns it touches up (or down) the ladder. */
+export async function gradeSpotAnswer(input: { itemId: string; optionId: string; ms: number; timeZone?: string }): Promise<DrillAnswer | { error: string }> {
   const l = await learner();
   if ("error" in l) return l;
   const limited = await rateLimit("answerUser", l.user.id);
   if (!limited.ok) return { error: `That's a lot of answers in an hour. Try again in ${limited.retry}.` };
-  return gradeSpot(String(input.itemId).slice(0, 200), String(input.optionId).slice(0, 40));
+  const itemId = String(input.itemId).slice(0, 300);
+  const chosen = String(input.optionId).slice(0, 40);
+  const ms = Number.isFinite(input.ms) ? Math.max(0, Math.min(600_000, Number(input.ms))) : Number.POSITIVE_INFINITY;
+  const graded = gradeItem(itemId, chosen, ms);
+  if ("error" in graded) return graded;
+  if (graded.from !== "drill") return { error: "That question belongs to the monthly test." };
+  const opened = await openedSections(l.user.id);
+  const recorded = await recordDrillAnswer({
+    userId: l.user.id,
+    orgId: l.orgId,
+    itemId,
+    chosen,
+    ms,
+    grade: graded.grade,
+    effects: graded.effects,
+    opened,
+    realLife: tutorEnabled(),
+    timeZone: typeof input.timeZone === "string" ? input.timeZone.slice(0, 64) : undefined,
+  });
+  return { grade: graded.grade, ...describeChanges(recorded, opened, tutorEnabled()) };
+}
+
+/** This month's pattern test: the paper, or the result if it has been taken. `day` is the student's local date. */
+export async function startPatternTest(input: { day: string }): Promise<{ items: SpotItem[]; month: string } | { taken: true; month: string } | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const month = monthOf(dayOf(input.day));
+  const seed = transferSeed(l.user.id, month);
+  if (await transferTaken(l.user.id, seed)) return { taken: true, month };
+  return { items: buildTransferTest(seed), month };
+}
+
+export type PatternTestResult = {
+  saved: boolean;
+  right: number;
+  automatic: number;
+  total: number;
+  review: { prompt: string; chosen: string; answer: string; correct: boolean; ms: number }[];
+};
+
+/** Hand in the monthly pattern test. Every item of this month's paper must be answered once; measurement only, no progress changes. */
+export async function submitPatternTest(input: { day: string; answers: { itemId: string; optionId: string; ms: number }[]; durationSec?: number }): Promise<PatternTestResult | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const limited = await rateLimit("examUser", l.user.id);
+  if (!limited.ok) return { error: `That's a lot of tests in an hour. Try again in ${limited.retry}.` };
+  const month = monthOf(dayOf(input.day));
+  const seed = transferSeed(l.user.id, month);
+  const paper = buildTransferTest(seed);
+  if (!Array.isArray(input.answers) || input.answers.length !== paper.length) return { error: "Answer every question before handing in." };
+  const byId = new Map(input.answers.map((a) => [String(a?.itemId), a]));
+  const graded = [];
+  for (const item of paper) {
+    const a = byId.get(item.id);
+    if (!a) return { error: "This paper doesn't match this month's test. Reload the page." };
+    const ms = Number.isFinite(a.ms) ? Math.max(0, Math.min(600_000, Number(a.ms))) : Number.POSITIVE_INFINITY;
+    const g = gradeItem(item.id, String(a.optionId).slice(0, 40), ms);
+    if ("error" in g || g.grade.kind !== "spot") return { error: "An answer couldn't be read." };
+    graded.push({ item, chosen: String(a.optionId), ms, grade: g.grade });
+  }
+  const durationSec = Number.isFinite(input.durationSec) ? Math.max(0, Math.min(86_400, Math.round(Number(input.durationSec)))) : null;
+  const saved = await recordTransfer({
+    userId: l.user.id,
+    orgId: l.orgId,
+    seed,
+    durationSec,
+    answers: graded.map((g) => ({ itemId: g.item.id, chosen: g.chosen, ms: g.ms, correct: g.grade.correct, patternId: g.grade.answer.id })),
+  });
+  if (saved.already) return { error: "You have already taken this month's test. The next one opens on the 1st." };
+  return {
+    saved: saved.saved,
+    right: graded.filter((g) => g.grade.correct).length,
+    automatic: graded.filter((g) => g.grade.correct && g.ms <= QUICK_MS).length,
+    total: graded.length,
+    review: graded.map((g) => ({
+      prompt: g.item.prompt,
+      chosen: g.item.options.find((o) => o.id === g.chosen)?.name ?? g.chosen,
+      answer: g.grade.answer.name,
+      correct: g.grade.correct,
+      ms: Number.isFinite(g.ms) ? g.ms : 0,
+    })),
+  };
+}
+
+export type WildResult = {
+  saved: boolean;
+  checked: boolean;
+  verdict: "fits" | "partly" | "no" | "unchecked";
+  feedback: string | null;
+  update: string | null;
+  xpGained: number;
+};
+
+/** Save a real-life example of a pattern and have the tutor check it. */
+export async function addWildNote(input: { patternId: string; text: string; day: string; timeZone?: string }): Promise<WildResult | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const patternId = String(input.patternId);
+  if (!patternById.has(patternId)) return { error: "Pick a pattern first." };
+  const text = String(input.text ?? "").replace(/\s+/g, " ").trim();
+  if (text.length < WILD_MIN) return { error: "Describe the situation in a sentence or two." };
+  if (text.length > WILD_MAX) return { error: `Keep it under ${WILD_MAX} characters.` };
+  const limited = await rateLimit("answerUser", l.user.id);
+  if (!limited.ok) return { error: `That's a lot for one hour. Try again in ${limited.retry}.` };
+  const day = dayOf(input.day);
+  const today = await notesOn(l.user.id, day);
+  if (today === null) return { error: "Real-life examples can't be saved on this site yet." };
+  if (today.length >= WILD_PER_DAY) return { error: `That's ${WILD_PER_DAY} for today. Come back tomorrow with fresh eyes.` };
+
+  const check = await checkExample(patternId, text);
+  const verdict = check.checked ? check.verdict.verdict : "unchecked";
+  const feedback = check.checked ? check.verdict.feedback : null;
+  const opened = await openedSections(l.user.id);
+  const saved = await recordNote({
+    userId: l.user.id,
+    orgId: l.orgId,
+    patternId,
+    day,
+    text,
+    verdict,
+    feedback,
+    available: availableSubjects(patternId, opened, tutorEnabled()),
+    timeZone: typeof input.timeZone === "string" ? input.timeZone.slice(0, 64) : undefined,
+  });
+  if (!saved.saved) return { error: "Real-life examples can't be saved on this site yet." };
+  const c = saved.change;
+  const update = c && c.after !== c.before ? updateMessage(c.before, c.after, subjectsNeeded(availableSubjects(patternId, opened, tutorEnabled())), "wild") : null;
+  return { saved: true, checked: check.checked, verdict, feedback, update, xpGained: saved.xpGained };
 }
 
 export async function startExam(input: { scope: string }): Promise<ExamPaper> {

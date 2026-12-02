@@ -8,8 +8,9 @@ import type { Status } from "./rules";
 
 export type ProgressRow = { nodeId: string; status: Status; misconceptionId: string | null };
 
-/** Human name for a test scope: a unit id or "mock". */
-export const scopeTitle = (scope: string) => (scope === "mock" ? "Mock exam" : `Unit test: ${course.units.find((u) => u.id === scope)?.title ?? scope}`);
+/** Human name for a test scope: a unit id, "mock", or "patterns" (the monthly pattern test). */
+export const scopeTitle = (scope: string) =>
+  scope === "mock" ? "Mock exam" : scope === "patterns" ? "Monthly pattern test" : `Unit test: ${course.units.find((u) => u.id === scope)?.title ?? scope}`;
 
 const done = (s: Status | undefined) => s === "LANDED" || s === "SOLID";
 

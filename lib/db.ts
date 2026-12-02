@@ -7,7 +7,11 @@ import ws from "ws";
 // Works on serverless hosts and on networks that block 5432. Node 20 has no global WebSocket.
 neonConfig.webSocketConstructor = ws;
 
+/** A database on this machine (local QA, CI): plain Postgres, no WebSocket proxy in front of it. */
+const isLocal = (url: string) => /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
+
 function createClient() {
+  if (isLocal(process.env.DATABASE_URL ?? "")) return new PrismaClient();
   const adapter = new PrismaNeon({ connectionString: process.env.DATABASE_URL! });
   return new PrismaClient({ adapter });
 }

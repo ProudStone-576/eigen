@@ -172,6 +172,9 @@ model User {
   customItems        CustomItem[]
   memberships        Membership[]
   enrollments        Enrollment[]
+  patternProgress    PatternProgress[]
+  patternAttempts    PatternAttempt[]
+  patternNotes       PatternNote[]
 }
 
 /// A question the teacher wrote in the app, attached to one concept. `data` is
@@ -299,4 +302,74 @@ model ExamRecord {
 
   @@index([userId, createdAt])
   @@index([scope, createdAt])
+}
+
+/// One row per (student, big pattern): how automatic its recognition is.
+/// Patterns live in code (lib/patterns), so patternId is a stable string id.
+/// Rules in lib/patterns/rules.ts; the only write path is lib/patterns/store.ts.
+model PatternProgress {
+  id           String     @id @default(cuid())
+  userId       String
+  patternId    String
+  status       NodeStatus @default(UNKNOWN)
+  /// The pattern it is being mistaken for (a live mix-up when status = MISCONCEPTION).
+  confusedWith String?
+  confusions   Int        @default(0)
+  /// Right answers in a row, any speed.
+  run          Int        @default(0)
+  /// Items spotted right and fast since the last miss, as "subject|item".
+  automaticIn  String[]
+  intervalDays Int        @default(0)
+  reviewStreak Int        @default(0)
+  dueAt        DateTime?
+  updatedAt    DateTime   @updatedAt
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, patternId])
+  @@index([userId, dueAt])
+}
+
+/// Every answer in the pattern drill and the monthly transfer test. Append-only.
+model PatternAttempt {
+  id        String   @id @default(cuid())
+  userId    String
+  /// Organisation the student was acting in, for scoped reports.
+  orgId     String?
+  itemId    String
+  /// drill | transfer
+  source    String
+  /// spot | compare
+  kind      String
+  /// The pattern the item was about (the first one, for a pair).
+  patternId String
+  /// Option picked: a pattern id, or same/different.
+  chosen    String
+  correct   Boolean
+  /// Time to answer in milliseconds, as measured in the browser.
+  ms        Int?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, itemId])
+  @@index([orgId, createdAt])
+}
+
+/// A real-life example a student wrote for a pattern, with the tutor's verdict.
+model PatternNote {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String?
+  patternId String
+  /// Student's local day, YYYY-MM-DD.
+  day       String
+  text      String
+  /// fits | partly | no | unchecked
+  verdict   String
+  feedback  String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([orgId, createdAt])
 }

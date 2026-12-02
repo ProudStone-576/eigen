@@ -42,12 +42,14 @@ export type SyllabusData = {
   due: string[];
   assigned: { a: { id: string; title: string; note: string | null; dueAt: Date | null; unitId: string | null }; pr: ReturnType<typeof assignmentProgress> }[];
   struggling: { id: string; title: string; reason: string }[];
+  /** Big-pattern drill: reviews due, live mix-ups, how many are automatic. */
+  patterns?: { met: number; due: number; mixedUp: number; automatic: number; total: number };
   /** Admin view: every section is open regardless of prerequisites. */
   openAll?: boolean;
 };
 
 /** The syllabus page, given plain data (also rendered by the dev preview). */
-export function SyllabusView({ name, streakDays, statusOf, unlockedIds, due, assigned, struggling, openAll = false }: SyllabusData) {
+export function SyllabusView({ name, streakDays, statusOf, unlockedIds, due, assigned, struggling, openAll = false, patterns }: SyllabusData) {
   const open = new Set(unlockedIds);
   const status = (id: string): Status => statusOf[id] ?? "UNKNOWN";
   const unlocked = (id: string) => open.has(id);
@@ -116,6 +118,18 @@ export function SyllabusView({ name, streakDays, statusOf, unlockedIds, due, ass
         ))}
         <AgendaRow label="Daily drill" action={<Link href="/patterns/drill" className="link-more">Start</Link>}>
           Spot the pattern: five minutes of quick examples, to train your eye for the big ideas.
+          {patterns && patterns.met > 0 && (
+            <span className="block text-sm text-[var(--muted)]">
+              {[
+                patterns.due > 0 && `${patterns.due} due for review`,
+                patterns.mixedUp > 0 && `${patterns.mixedUp} mixed up`,
+                `${patterns.automatic} of ${patterns.total} automatic`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}{" "}
+              · <Link href="/patterns/me" className="underline underline-offset-2 hover:text-[var(--fg)]">your patterns</Link>
+            </span>
+          )}
         </AgendaRow>
         <AgendaRow label="Tests" action={<Link href="/exam" className="link-more">Tests</Link>}>
           Chapter tests and mock exams, timed and graded together.

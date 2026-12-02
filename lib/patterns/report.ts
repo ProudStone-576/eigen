@@ -1,0 +1,128 @@
+/**
+ * Plain-words feedback on what an answer did to the student's patterns, and
+ * summaries for the progress page. Pure.
+ */
+import type { Status } from "@/lib/learning/rules";
+import { patternById } from "./catalogue";
+import { availableSubjects, type ItemGrade } from "./drill";
+import { ITEMS_FOR_AUTOMATIC, QUICK_MS, subjectsIn, subjectsNeeded, type PatternState } from "./rules";
+
+export type PatternUpdate = {
+  pattern: string;
+  name: string;
+  from: Status;
+  to: Status;
+  /** Different items and subjects it has been spotted fast in, and how many are needed. */
+  fastItems: number;
+  needItems: number;
+  fastSubjects: number;
+  needSubjects: number;
+  message: string;
+};
+
+export type DrillAnswer = {
+  grade: ItemGrade;
+  /** False until the pattern tables exist (or for a repeated question). */
+  saved: boolean;
+  xpGained: number;
+  updates: PatternUpdate[];
+};
+
+type Recorded = { saved: boolean; repeat: boolean; changes: { pattern: string; before: PatternState; after: PatternState; kind: "spot" | "compare" | "wild" }[]; xpGained: number };
+
+const name = (id: string | null) => (id && patternById.get(id)?.name) || "another pattern";
+const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+export function updateMessage(before: PatternState, after: PatternState, needSubjects: number, kind: "spot" | "compare" | "wild" = "spot"): string {
+  const items = new Set(after.automaticIn).size;
+  const subjects = subjectsIn(after.automaticIn).length;
+  if (before.status === "MISCONCEPTION" && after.status !== "MISCONCEPTION") return `Mix-up cleared: you told it apart from ${name(before.confusedWith).toLowerCase()}.`;
+  if (after.status === "MISCONCEPTION" && before.status !== "MISCONCEPTION")
+    return `You have taken it for ${name(after.confusedWith).toLowerCase()} twice. A "same or different?" pair will help you tell them apart.`;
+  if (after.status === "MISCONCEPTION") return `Still mixed up with ${name(after.confusedWith).toLowerCase()}: tell the two apart side by side to clear it.`;
+  if (after.status === "SOLID" && before.status !== "SOLID") return `Automatic now. Spotted fast on ${items} different items in ${subjects} subject${subjects === 1 ? "" : "s"}. First review tomorrow.`;
+  if (before.status === "SOLID" && after.status !== "SOLID") return "Not automatic after all. It will come back in the next drills until it is.";
+  if (after.status === "SOLID") {
+    if (after.intervalDays > before.intervalDays) return `Review done. Next one in ${days(after.intervalDays)}.`;
+    if (after.dueAt && before.dueAt && after.dueAt > before.dueAt) return `Right, but slower than ${QUICK_MS / 1000} s. Same gap again: ${days(after.intervalDays)}.`;
+    return "Still automatic.";
+  }
+  if (after.run === 0) {
+    if (before.status === "UNKNOWN") return "New to you. It will come back soon.";
+    if (kind === "compare") return "Telling these apart takes practice. Pairs like this will come back.";
+    return "Missed, so automatic starts again from here. It will come back soon.";
+  }
+  if (kind === "compare") return before.status === "UNKNOWN" ? "Met for the first time, in a pair." : "Right. Naming it alone, fast, is what makes it automatic.";
+  if (kind === "wild") return "Your real-life example counts towards automatic.";
+  if (items > new Set(before.automaticIn).size)
+    return `Fast. ${Math.min(items, ITEMS_FOR_AUTOMATIC)} of ${ITEMS_FOR_AUTOMATIC} items, ${Math.min(subjects, needSubjects)} of ${needSubjects} subject${needSubjects === 1 ? "" : "s"} towards automatic.`;
+  return `Right. Under ${QUICK_MS / 1000} s on a new item counts towards automatic.`;
+}
+
+export function describeChanges(recorded: Recorded, opened: string[], realLife: boolean): Omit<DrillAnswer, "grade"> {
+  if (!recorded.saved) return { saved: false, xpGained: 0, updates: [] };
+  const updates = recorded.changes.map(({ pattern, before, after, kind }) => {
+    const needSubjects = subjectsNeeded(availableSubjects(pattern, opened, realLife));
+    return {
+      pattern,
+      name: name(pattern),
+      from: before.status,
+      to: after.status,
+      fastItems: new Set(after.automaticIn).size,
+      needItems: ITEMS_FOR_AUTOMATIC,
+      fastSubjects: subjectsIn(after.automaticIn).length,
+      needSubjects,
+      message: updateMessage(before, after, needSubjects, kind),
+    };
+  });
+  return { saved: !recorded.repeat, xpGained: recorded.xpGained, updates };
+}
+
+// ---------- the progress page ----------
+
+export type AttemptRow = { patternId: string; correct: boolean; ms: number | null; kind: string; source: string; itemId: string; createdAt: Date };
+
+export type PatternStats = { answered: number; right: number; typicalMs: number | null; lastAt: Date | null };
+
+const medianOf = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+/** Per pattern, over drill answers: how often right, and the typical time of a right "name it" answer. */
+export function patternStats(rows: AttemptRow[]): Map<string, PatternStats> {
+  const out = new Map<string, PatternStats>();
+  const times = new Map<string, number[]>();
+  for (const r of rows) {
+    if (r.source !== "drill") continue;
+    const s = out.get(r.patternId) ?? { answered: 0, right: 0, typicalMs: null, lastAt: null };
+    s.answered++;
+    if (r.correct) s.right++;
+    if (!s.lastAt || r.createdAt > s.lastAt) s.lastAt = r.createdAt;
+    out.set(r.patternId, s);
+    if (r.correct && r.kind === "spot" && r.ms !== null) times.set(r.patternId, [...(times.get(r.patternId) ?? []), r.ms]);
+  }
+  for (const [id, s] of out) s.typicalMs = medianOf(times.get(id) ?? []);
+  return out;
+}
+
+export type TransferResult = { seed: string; at: Date; right: number; automatic: number; total: number; typicalMs: number | null };
+
+/** Each monthly test taken, oldest first: right, right-and-fast, typical time. */
+export function transferResults(rows: AttemptRow[]): TransferResult[] {
+  const bySeed = new Map<string, AttemptRow[]>();
+  for (const r of rows) if (r.source === "transfer") bySeed.set(r.itemId.split("~").pop()!, [...(bySeed.get(r.itemId.split("~").pop()!) ?? []), r]);
+  return [...bySeed.entries()]
+    .map(([seed, rs]) => ({
+      seed,
+      at: rs.reduce((d, r) => (r.createdAt < d ? r.createdAt : d), rs[0].createdAt),
+      right: rs.filter((r) => r.correct).length,
+      automatic: rs.filter((r) => r.correct && r.ms !== null && r.ms <= QUICK_MS).length,
+      total: rs.length,
+      typicalMs: medianOf(rs.filter((r) => r.ms !== null).map((r) => r.ms!)),
+    }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+export const STATUS_ORDER: Status[] = ["MISCONCEPTION", "EDGE", "LANDED", "SOLID", "UNKNOWN"];
