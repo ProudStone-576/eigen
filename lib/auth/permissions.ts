@@ -23,8 +23,10 @@ export const isAdmin = (role: OrgRole) => atLeast(role, "ADMIN");
 /**
  * Platform admins and organisation admins open every section whatever its
  * prerequisites, to review content; teachers and students follow the order.
+ * Setting UNLOCK_ALL=1 opens every section for everyone (testing).
  */
-export const opensEverySection = (role: OrgRole | null, platformAdmin: boolean) => platformAdmin || (!!role && isAdmin(role));
+export const opensEverySection = (role: OrgRole | null, platformAdmin: boolean) =>
+  process.env.UNLOCK_ALL === "1" || platformAdmin || (!!role && isAdmin(role));
 
 /** Organisation-wide abilities that don't depend on a particular class or person. */
 export type OrgAction =
