@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   assignableRoles,
   atLeast,
@@ -41,6 +41,7 @@ describe("permissions", () => {
   });
 
   it("admins open every section; teachers and students follow the prerequisites", () => {
+    vi.stubEnv("UNLOCK_ALL", "0");
     expect(opensEverySection("OWNER", false)).toBe(true);
     expect(opensEverySection("ADMIN", false)).toBe(true);
     expect(opensEverySection("TEACHER", false)).toBe(false);
@@ -48,6 +49,13 @@ describe("permissions", () => {
     expect(opensEverySection("STUDENT", true)).toBe(true);
     expect(opensEverySection(null, true)).toBe(true);
     expect(opensEverySection(null, false)).toBe(false);
+    vi.unstubAllEnvs();
+  });
+
+  it("opens every section for everyone unless UNLOCK_ALL=0", () => {
+    vi.stubEnv("UNLOCK_ALL", "");
+    expect(opensEverySection("STUDENT", false)).toBe(true);
+    vi.unstubAllEnvs();
   });
 
   it("teachers manage only the classes they teach; admins manage all", () => {
