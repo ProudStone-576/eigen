@@ -279,7 +279,7 @@ export type PatternTestResult = {
   right: number;
   automatic: number;
   total: number;
-  review: { prompt: string; chosen: string; answer: string; correct: boolean; ms: number }[];
+  review: { prompt: string; chosen: string; answer: string; correct: boolean; ms: number; whyNot: string | null }[];
 };
 
 /** Hand in the monthly pattern test. Every item of this month's paper must be answered once; measurement only, no progress changes. */
@@ -322,6 +322,7 @@ export async function submitPatternTest(input: { day: string; answers: { itemId:
       answer: g.grade.answer.name,
       correct: g.grade.correct,
       ms: Number.isFinite(g.ms) ? g.ms : 0,
+      whyNot: g.grade.whyNot,
     })),
   };
 }

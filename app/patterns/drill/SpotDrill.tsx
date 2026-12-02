@@ -226,6 +226,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
                 {g.correct ? "Yes" : "Not quite"}: {g.answer.name} <span className="font-normal text-[var(--muted)]">· {secs(current!.ms)}</span>
               </p>
               <p className="text-sm">{g.answer.idea}</p>
+              {!g.correct && g.whyNot && <p className="mt-1 text-sm">{g.whyNot}</p>}
               {!g.correct && <p className="mt-1 text-sm">Spot it: {g.answer.spot}</p>}
               {g.also.length > 0 && <p className="mt-1 text-sm text-[var(--muted)]">This section also uses: {g.also.map((a) => a.name).join(", ")}.</p>}
               {g.seeAlso.length > 0 && (

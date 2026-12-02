@@ -14,6 +14,8 @@ export type Pattern = {
   idea: string;
   /** How to recognise it: the clue to look for. */
   spot: string;
+  /** The one ingredient that must be there for this pattern to fit, completing "it needs …". Used to explain a wrong pick. */
+  needs: string;
   /** Patterns close enough that one example could honestly fit both. Never offered together as right and wrong. */
   near: string[];
   /** Everyday examples. Each fits this pattern and none of the others offered beside it. */
@@ -26,6 +28,7 @@ export const PATTERNS: Pattern[] = [
     name: "Weighted average",
     idea: "A mix where each part counts according to how much of it there is.",
     spot: "Parts with different sizes or importance blended into one number.",
+    needs: "parts of different sizes blended into one number, each counting by how much of it there is",
     near: ["scale-and-add", "averaging-noise", "add-tiny-pieces"],
     examples: [
       "Your final grade is 70% exam and 30% homework.",
@@ -39,6 +42,7 @@ export const PATTERNS: Pattern[] = [
     name: "Scale and add",
     idea: "Build something by stretching a few basic pieces and adding them together.",
     spot: "A short list of ingredients, each used in some amount, making the whole.",
+    needs: "a few basic pieces, each used in some amount and added together to make the whole",
     near: ["weighted-average", "effects-add", "proportion", "change-viewpoint"],
     examples: [
       "Every colour on a screen is some amount of red, plus some green, plus some blue.",
@@ -52,6 +56,7 @@ export const PATTERNS: Pattern[] = [
     name: "Same ratio at any size",
     idea: "Double one thing and the other doubles too: they rise and fall in step.",
     spot: "A fixed rate, price per item or ratio that stays the same whatever the amount.",
+    needs: "two amounts that rise and fall in step, at a fixed rate",
     near: ["effects-add", "scale-and-add", "rate-now", "undo"],
     examples: [
       "Petrol costs the same per litre whether you buy 10 litres or 40.",
@@ -65,6 +70,7 @@ export const PATTERNS: Pattern[] = [
     name: "Grows by a fixed percent",
     idea: "When the change each step is a fixed fraction of what is already there, growth (or decay) snowballs.",
     spot: "The bigger it is, the faster it changes; it doubles or halves in a fixed time.",
+    needs: "change each step that is a fixed fraction of what is already there, so it snowballs",
     near: ["step-by-step", "logs", "rare-events", "proportion"],
     examples: [
       "Money in a savings account earning 5% a year, with the interest left in.",
@@ -78,6 +84,7 @@ export const PATTERNS: Pattern[] = [
     name: "Averages settle down",
     idea: "Average many noisy measurements and the noise cancels out, but slowly: four times the data halves the wobble.",
     spot: "Lots of repeats, and the result gets steadier as the count goes up.",
+    needs: "many noisy repeats averaged together, so the result steadies",
     near: ["bell-curve", "real-or-luck", "regression-to-mean", "weighted-average", "who-was-measured"],
     examples: [
       "A poll of 4,000 people is about twice as precise as a poll of 1,000, not four times.",
@@ -91,6 +98,7 @@ export const PATTERNS: Pattern[] = [
     name: "Start from how common it is",
     idea: "Before trusting a clue, ask how common the thing was in the first place: rare things stay fairly unlikely even after a good clue.",
     spot: "A test or clue for something rare, and a tempting jump to a conclusion.",
+    needs: "a clue about something rare, where how common it is in the first place decides the answer",
     near: ["bayes-update", "threshold", "who-was-measured"],
     examples: [
       "A 99% accurate test for a disease 1 in 10,000 people have: most positive results are still false alarms.",
@@ -104,6 +112,7 @@ export const PATTERNS: Pattern[] = [
     name: "Update with each clue",
     idea: "Start with a belief, then shift it by how much more likely the new clue is if the belief is true than if it is false.",
     spot: "A belief that changes as evidence arrives, piece by piece.",
+    needs: "a belief that shifts as each new clue arrives",
     near: ["base-rate", "step-by-step"],
     examples: [
       "A doctor's guess firms up with each test result that comes back.",
@@ -117,6 +126,7 @@ export const PATTERNS: Pattern[] = [
     name: "Extremes drift back",
     idea: "An extreme result is partly luck, and luck doesn't repeat, so the next result is usually closer to normal.",
     spot: "Picking the best or worst, then being surprised they look more ordinary next time.",
+    needs: "an extreme result followed by a more ordinary one, because the luck in it doesn't repeat",
     near: ["averaging-noise", "real-or-luck", "who-was-measured", "hidden-cause"],
     examples: [
       "The athlete on a magazine cover after a record season usually has a quieter season next.",
@@ -130,6 +140,7 @@ export const PATTERNS: Pattern[] = [
     name: "The sweet spot",
     idea: "Too little is bad and too much is bad too; the best is somewhere in between.",
     spot: "Two opposite costs that pull against each other as you turn one dial.",
+    needs: "two opposite costs, so the best setting lies in between",
     near: ["overfitting", "flat-at-the-top", "threshold"],
     examples: [
       "Too little salt is bland, too much is inedible.",
@@ -143,6 +154,7 @@ export const PATTERNS: Pattern[] = [
     name: "Small steps downhill",
     idea: "When you can't see the best answer, feel which way is downhill and take a small step that way, again and again.",
     spot: "Repeated small adjustments, each guided by which way improves things right now.",
+    needs: "small repeated adjustments, each in whichever direction improves things",
     near: ["flat-at-the-top", "rate-now", "step-by-step"],
     examples: [
       "Lost in fog on a mountain, you reach the valley by always stepping the way the ground slopes down.",
@@ -156,6 +168,7 @@ export const PATTERNS: Pattern[] = [
     name: "Flat at the top",
     idea: "At the very best or worst point, the slope is zero: a tiny change makes almost no difference there.",
     spot: "A highest or lowest point, where the curve levels off before turning.",
+    needs: "a highest or lowest point, where the change pauses",
     near: ["sweet-spot", "rate-now", "downhill-steps", "best-shadow"],
     examples: [
       "A ball thrown upward is still for a moment at the top of its flight.",
@@ -169,6 +182,7 @@ export const PATTERNS: Pattern[] = [
     name: "What stays the same",
     idea: "When things change, look for the quantity that never does: it often solves the problem in one line.",
     spot: "Lots of moves or changes, and a question that seems to need every step tracked.",
+    needs: "a quantity that stays the same while everything around it changes",
     near: ["symmetry", "balance", "undo"],
     examples: [
       "However you cut and rearrange a paper shape, its total area doesn't change.",
@@ -182,6 +196,7 @@ export const PATTERNS: Pattern[] = [
     name: "Symmetry",
     idea: "If swapping or flipping something changes nothing, you only need to work out half, and the answer must respect the swap.",
     spot: "Two sides, roles or directions that are interchangeable.",
+    needs: "parts or outcomes that can be swapped without changing anything",
     near: ["invariant"],
     examples: [
       "A fair coin has no reason to prefer heads, so heads has chance one half.",
@@ -195,6 +210,7 @@ export const PATTERNS: Pattern[] = [
     name: "Settles into a balance",
     idea: "Repeat the same process long enough and many systems stop changing overall: what flows in matches what flows out.",
     spot: "A process repeated many times that reaches a steady, long-run state.",
+    needs: "a process that settles where what comes in matches what goes out",
     near: ["special-directions", "step-by-step", "invariant"],
     examples: [
       "A bath with the tap on and the plug out fills to a level where water leaves as fast as it arrives.",
@@ -208,6 +224,7 @@ export const PATTERNS: Pattern[] = [
     name: "Directions that only stretch",
     idea: "Most processes twist and turn things, but a few special directions just get stretched or shrunk; find them and the process becomes simple.",
     spot: "A repeated transformation, and the question of which shape or direction it keeps.",
+    needs: "a few directions that a change only stretches or shrinks, never turns",
     near: ["change-viewpoint", "best-shadow", "balance"],
     examples: [
       "Spinning a globe: every point moves except those on the axis through the poles.",
@@ -221,6 +238,7 @@ export const PATTERNS: Pattern[] = [
     name: "The best shadow",
     idea: "When something can't fit exactly, find the closest version that does: drop it straight down onto what's allowed.",
     spot: "No exact answer exists, so you want the nearest one in a simpler space.",
+    needs: "the closest fit in a simpler form, when an exact fit is impossible",
     near: ["distance", "special-directions", "flat-at-the-top"],
     examples: [
       "Your shadow at noon is the flat version of you closest to the real 3D shape.",
@@ -234,6 +252,7 @@ export const PATTERNS: Pattern[] = [
     name: "Effects add up",
     idea: "When causes don't interfere, the total effect is just the separate effects added together.",
     spot: "Several causes acting at once, each of whose effect you know alone.",
+    needs: "separate causes whose effects simply add up",
     near: ["scale-and-add", "proportion", "hidden-cause"],
     examples: [
       "Two speakers playing at once: the sound wave at your ear is the sum of the two waves.",
@@ -247,6 +266,7 @@ export const PATTERNS: Pattern[] = [
     name: "A chain of steps",
     idea: "When one thing feeds the next, the overall effect is the step effects multiplied along the chain.",
     spot: "An output that becomes the next input: a pipeline or a chain of causes.",
+    needs: "steps where each output feeds the next, so the effects multiply along the way",
     near: ["step-by-step", "undo", "rate-now", "exponential", "choices-multiply"],
     examples: [
       "Gears: if the first gear turns the second 3 times as fast and that one turns the third twice as fast, the third turns 6 times as fast.",
@@ -260,6 +280,7 @@ export const PATTERNS: Pattern[] = [
     name: "Choices multiply",
     idea: "When choices are made one after another, the number of ways multiplies, and so do the chances of independent events.",
     spot: "Several separate decisions or events, all of which must happen.",
+    needs: "separate choices or events, so the counts or chances multiply",
     near: ["logs", "chain"],
     examples: [
       "3 shirts and 4 trousers make 12 outfits.",
@@ -273,6 +294,7 @@ export const PATTERNS: Pattern[] = [
     name: "Many small causes make a bell",
     idea: "Add up lots of small, independent influences and the total almost always piles up in a bell-shaped curve.",
     spot: "A measurement that is the sum of many small random bits.",
+    needs: "a total of many small random bits, piling up around a middle value",
     near: ["averaging-noise"],
     examples: [
       "Adult heights, shaped by many genes and many meals, form a bell curve.",
@@ -286,6 +308,7 @@ export const PATTERNS: Pattern[] = [
     name: "Rare events at a steady rate",
     idea: "When something happens rarely and at random but at a steady average rate, the counts and the waiting times follow fixed, predictable shapes.",
     spot: "Counting how often something unpredictable happens per hour, day or page.",
+    needs: "rare events counted per hour, day or page, at a steady average rate",
     near: ["exponential", "real-or-luck"],
     examples: [
       "Calls arriving at a help desk, about 6 an hour, but never on a timetable.",
@@ -299,6 +322,7 @@ export const PATTERNS: Pattern[] = [
     name: "Who got counted?",
     idea: "The people or things you measured shape the answer: if the sample is picked in a lopsided way, the result is lopsided too.",
     spot: "A conclusion drawn from whoever happened to be easy to see or reach.",
+    needs: "a conclusion skewed by who or what happened to get counted",
     near: ["hidden-cause", "randomise", "base-rate", "regression-to-mean", "averaging-noise"],
     examples: [
       "Planes returning from battle with bullet holes in the wings: armour belongs where the returning planes were never hit.",
@@ -312,6 +336,7 @@ export const PATTERNS: Pattern[] = [
     name: "A hidden third cause",
     idea: "Two things rising together don't prove one causes the other: a third thing may be driving both.",
     spot: "Two things linked in data, and a tempting story that one causes the other.",
+    needs: "two things moving together because a third thing drives both",
     near: ["who-was-measured", "randomise", "effects-add", "regression-to-mean"],
     examples: [
       "Ice cream sales and drownings rise together, because both go up in hot weather.",
@@ -325,6 +350,7 @@ export const PATTERNS: Pattern[] = [
     name: "Real, or just luck?",
     idea: "Before believing a difference, ask how often pure chance would produce one that big.",
     spot: "A surprising result from a small or noisy sample, and a claim that it means something.",
+    needs: "a difference that might just be chance, from a small or noisy sample",
     near: ["averaging-noise", "regression-to-mean", "randomise", "threshold", "rare-events"],
     examples: [
       "A coin lands heads 7 times out of 10. Is it biased, or is that normal?",
@@ -338,6 +364,7 @@ export const PATTERNS: Pattern[] = [
     name: "Memorising isn't learning",
     idea: "Something tuned too closely to past examples copies their accidents and fails on new ones.",
     spot: "Excellent results on the examples it was built from, poor results on fresh ones.",
+    needs: "something tuned so closely to past examples that it fails on new ones",
     near: ["sweet-spot", "who-was-measured"],
     examples: [
       "A student who memorised last year's answers fails when the questions change slightly.",
@@ -351,6 +378,7 @@ export const PATTERNS: Pattern[] = [
     name: "Where to draw the line",
     idea: "Any cut-off trades one mistake for the other: catch more real cases and you also raise more false alarms.",
     spot: "A yes/no decision made by comparing a score with a line you can move.",
+    needs: "a cut-off you can move, trading one kind of mistake for the other",
     near: ["base-rate", "sweet-spot", "real-or-luck"],
     examples: [
       "A strict spam filter blocks more spam but also more real emails.",
@@ -364,6 +392,7 @@ export const PATTERNS: Pattern[] = [
     name: "Each step builds on the last",
     idea: "When every value is made from the one before by the same rule, follow the rule and you can reach any step.",
     spot: "A rule that turns this step into the next one.",
+    needs: "each value built from the one before by the same rule",
     near: ["exponential", "chain", "balance", "downhill-steps", "bayes-update"],
     examples: [
       "Climbing a staircase: if you can reach a step and can always climb one more, you can reach them all.",
@@ -377,6 +406,7 @@ export const PATTERNS: Pattern[] = [
     name: "Add up tiny pieces",
     idea: "To total something that keeps changing, cut it into tiny pieces where it hardly changes and add them up.",
     spot: "A total built from a rate that varies along the way.",
+    needs: "a total built by adding up many small pieces of something that keeps changing",
     near: ["rate-now", "undo", "weighted-average"],
     examples: [
       "A car's distance travelled from its speedometer, which changes every second.",
@@ -390,6 +420,7 @@ export const PATTERNS: Pattern[] = [
     name: "How fast, right now",
     idea: "The speed of change at one instant: zoom in until the curve looks straight and read its slope.",
     spot: "A question about how quickly something is changing at a particular moment.",
+    needs: "how fast something is changing at one exact moment",
     near: ["proportion", "flat-at-the-top", "downhill-steps", "add-tiny-pieces", "chain"],
     examples: [
       "The number on a speedometer, not the average speed of the trip.",
@@ -403,6 +434,7 @@ export const PATTERNS: Pattern[] = [
     name: "How far apart, measured right",
     idea: "Many questions are really about distance, and choosing the right way to measure it is half the answer.",
     spot: "Nearest, most similar, most unusual or closest match.",
+    needs: "finding what is nearest or most similar, measured the right way",
     near: ["best-shadow", "outlier-pull", "change-viewpoint"],
     examples: [
       "In a city grid, a taxi's distance is blocks east plus blocks north, not the straight line.",
@@ -416,6 +448,7 @@ export const PATTERNS: Pattern[] = [
     name: "Multiplying becomes adding",
     idea: "On a log scale, multiplying turns into adding and huge ranges become easy to see.",
     spot: "Things measured in orders of magnitude, or products that are easier as sums.",
+    needs: "amounts spanning many powers of ten, where multiplying becomes adding",
     near: ["exponential", "choices-multiply", "undo", "change-viewpoint"],
     examples: [
       "Each step on the earthquake scale is about 32 times more energy than the last.",
@@ -429,6 +462,7 @@ export const PATTERNS: Pattern[] = [
     name: "Shuffle to be fair",
     idea: "Letting chance decide who gets what breaks every hidden link, so any difference left is down to the thing you changed.",
     spot: "Deciding by coin toss, lottery or shuffle to remove bias.",
+    needs: "chance used on purpose, to make a comparison fair",
     near: ["hidden-cause", "who-was-measured", "real-or-luck"],
     examples: [
       "A drug trial gives the drug or a dummy pill by coin toss.",
@@ -442,6 +476,7 @@ export const PATTERNS: Pattern[] = [
     name: "One extreme pulls the average",
     idea: "A single extreme value can drag the average a long way, so sometimes the middle value tells the truth better.",
     spot: "A few huge or tiny values among many ordinary ones.",
+    needs: "a few extreme values dragging an average away from the typical",
     near: ["distance", "who-was-measured"],
     examples: [
       "A billionaire walks into a café and the average customer becomes a millionaire.",
@@ -455,6 +490,7 @@ export const PATTERNS: Pattern[] = [
     name: "Undo it backwards",
     idea: "To find where you started, reverse each step in the opposite order.",
     spot: "You know the result and the process, and want the starting point.",
+    needs: "working backwards through known steps to find the start",
     near: ["chain", "logs", "proportion", "invariant", "add-tiny-pieces", "change-viewpoint"],
     examples: [
       "Socks then shoes going out; shoes off then socks off coming in.",
@@ -468,6 +504,7 @@ export const PATTERNS: Pattern[] = [
     name: "Change your viewpoint",
     idea: "A hard problem often becomes easy in a different frame: new units, a new origin or new axes.",
     spot: "Messy numbers or directions that would line up neatly if you looked from another angle.",
+    needs: "a problem made simpler by looking at it from a different frame",
     near: ["special-directions", "scale-and-add", "logs", "undo", "distance"],
     examples: [
       "Two trains approaching each other: think of one as standing still and the other moving at their combined speed.",

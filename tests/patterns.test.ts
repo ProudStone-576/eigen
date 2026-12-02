@@ -13,6 +13,7 @@ import {
   examplePrefix,
   gradeItem,
   retryItem,
+  whyNot,
   monthOf,
   sectionsWith,
   DRILL_SIZE,
@@ -65,7 +66,9 @@ describe("pattern catalogue", () => {
   });
 
   it("keeps text plain: no maths, no control characters", () => {
-    for (const p of PATTERNS) for (const t of [p.name, p.idea, p.spot, ...p.examples]) expect(plain(t), `${p.id}: ${t}`).toBe(true);
+    for (const p of PATTERNS) for (const t of [p.name, p.idea, p.spot, p.needs, ...p.examples]) expect(plain(t), `${p.id}: ${t}`).toBe(true);
+    // "needs" completes a sentence: lower case start, no full stop.
+    for (const p of PATTERNS) expect(p.needs, p.id).toMatch(/^[a-z][^.]*[a-z]$/);
     for (const t of Object.values(TRANSFER_EXAMPLES).flat()) expect(plain(t), t).toBe(true);
     for (const c of CONTRAST_PAIRS) for (const t of [c.a.text, c.b.text, c.why]) expect(plain(t), t).toBe(true);
   });
@@ -355,6 +358,19 @@ describe("spot-the-pattern drill", () => {
       for (const d of items) expect(["spot~e~proportion~0~", "spot~e~proportion~1~"].some((x) => d.id.startsWith(x)), d.id).toBe(false);
       expect(items.some((d) => d.id.startsWith("spot~g~proportion~")), seed).toBe(true);
     }
+  });
+
+  it("explains a wrong pick: what the chosen pattern needs, and what this one is about", () => {
+    const item = buildDrill(seeds[0], fresh()).find((d) => d.kind === "spot")!;
+    const right = rightOption(item)[0];
+    const wrong = item.options.find((o) => o.id !== right)!.id;
+    const g = gradeItem(item.id, wrong, 1000);
+    if ("error" in g || g.grade.kind !== "spot") throw new Error("not a spot item");
+    expect(g.grade.whyNot).toBe(`"${patternById.get(wrong)!.name}" needs ${patternById.get(wrong)!.needs}. This one is about ${patternById.get(right)!.needs}.`);
+    const ok = gradeItem(item.id, right, 1000);
+    if ("error" in ok || ok.grade.kind !== "spot") throw new Error("not a spot item");
+    expect(ok.grade.whyNot).toBeNull();
+    expect(whyNot("symmetry", "symmetry")).toBeNull();
   });
 
   it("refuses made-up questions and answers", () => {

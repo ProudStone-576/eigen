@@ -52,6 +52,8 @@ export type SpotGrade = {
   also: { id: string; name: string }[];
   /** Where else this pattern lives in the course. */
   seeAlso: { id: string; number: string; title: string }[];
+  /** After a wrong pick: why the chosen pattern doesn't fit, and what this example is about. */
+  whyNot: string | null;
 };
 
 export type CompareGrade = {
@@ -412,6 +414,14 @@ export function sectionsWith(patternId: string): { id: string; number: string; t
     .map((n) => ({ id: n.id, number: sectionNumber(n.id), title: n.title, main: PATTERN_TAGS[n.id][0] === patternId }));
 }
 
+/** Why a wrongly picked pattern doesn't fit, in one or two plain sentences. */
+export function whyNot(chosenId: string, answerId: string): string | null {
+  const chosen = patternById.get(chosenId);
+  const answer = patternById.get(answerId);
+  if (!chosen || !answer || chosen.id === answer.id) return null;
+  return `"${chosen.name}" needs ${chosen.needs}. This one is about ${answer.needs}.`;
+}
+
 export type Graded = { grade: ItemGrade; effects: Effect[]; from: "drill" | "transfer" };
 
 /**
@@ -456,6 +466,7 @@ export function gradeItem(itemId: string, optionId: string, ms: number): Graded 
     answer: ref(answerId),
     also: source.kind === "s" ? patternsOf(source.nodeId).slice(1).map((p) => ({ id: p, name: patternById.get(p)!.name })) : [],
     seeAlso,
+    whyNot: correct ? null : whyNot(optionId, answerId),
   };
   if (source.kind === "t") return { grade, effects: [], from: "transfer" };
   const time = Number.isFinite(ms) ? Math.max(0, ms) : Infinity;

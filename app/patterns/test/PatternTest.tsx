@@ -159,6 +159,7 @@ export function PatternTest({ quickMs }: { quickMs: number }) {
                 {!q.correct && (
                   <span className="mt-1 block text-sm text-[var(--muted)]">
                     You said {q.chosen}. It is <span className="font-medium text-[var(--fg)]">{q.answer}</span>.
+                    {q.whyNot && <span className="mt-0.5 block">{q.whyNot}</span>}
                   </span>
                 )}
               </td>
