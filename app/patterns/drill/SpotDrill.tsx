@@ -226,7 +226,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   return (
     <div className="space-y-4 border-t border-[var(--fg)] pt-5">
       <p className="tb-label flex justify-between gap-2">
-        <span>{againIds.current.has(it.id) ? `Another look · ${it.source}` : it.source}</span>
+        <span>{againIds.current.has(it.id) ? `Another look · ${it.source}` : it.guess ? `New pattern · guess first · ${it.source}` : it.source}</span>
         <span className="tabular-nums">
           {i + 1} of {items.length}
         </span>

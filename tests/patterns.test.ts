@@ -226,8 +226,19 @@ describe("pattern ladder", () => {
     expect(run([day1("Everyday|g.a.0.1"), day2("Everyday|g.a.0.1")]).automaticIn).toHaveLength(1);
   });
 
+  it("treats a first meeting as a guess: wrong is no penalty and never starts a mix-up", () => {
+    const guessed = run([spot(false, 1000, "Everyday|e.a.0", "logs")]);
+    expect(guessed.status).toBe("EDGE");
+    expect(guessed.confusions).toBe(0);
+    expect(run([spot(false, 1000, "Everyday|e.a.1", "logs")], 3, guessed).status).toBe("EDGE"); // one real confusion so far
+    const items = buildDrill(seeds[0], fresh());
+    expect(items.filter((d) => d.kind === "spot").every((d) => d.guess)).toBe(true); // nothing met yet: all guesses
+    const progress = new Map<string, PatternState>(PATTERNS.map((p) => [p.id, { ...FRESH_PATTERN, status: "EDGE" as const, run: 1 }]));
+    expect(buildDrill(seeds[0], fresh({ progress })).some((d) => d.guess)).toBe(false);
+  });
+
   it("marks a mix-up after the same wrong pick twice, and only a side-by-side pair clears it", () => {
-    const once = run([spot(false, 1000, "Everyday|e.a.0", "logs")]);
+    const once = run([spot(false, 1000, "Everyday|e.a.9", "chain"), spot(false, 1000, "Everyday|e.a.0", "logs")]);
     expect(once.status).toBe("EDGE");
     const twice = run([spot(false, 1000, "Everyday|e.a.1", "logs")], 3, once);
     expect(twice.status).toBe("MISCONCEPTION");

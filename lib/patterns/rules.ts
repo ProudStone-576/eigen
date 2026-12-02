@@ -158,6 +158,8 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
           // A lapse: keep it, look again tomorrow, then carry on at half the old gap.
           return { ...p, run: 0, confusedWith: e.chosen, confusions: 1, intervalDays: gap(Math.max(1, Math.floor(p.intervalDays / 2))), reviewStreak: 0, dueAt: due(now, 1) };
         }
+        // A first meeting is a guess: getting it wrong is how it starts, never the start of a mix-up.
+        if (p.status === "UNKNOWN") return { ...p, status: "EDGE", run: 0 };
         const confusions = e.chosen === p.confusedWith ? p.confusions + 1 : 1;
         const missed: PatternState = { ...p, run: 0, automaticIn: [], confusedWith: e.chosen, confusions };
         if (p.status === "MISCONCEPTION") return { ...missed, confusedWith: p.confusedWith, confusions: p.confusions };

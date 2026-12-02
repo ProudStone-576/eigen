@@ -48,6 +48,8 @@ export type SpotItem = {
   promptB?: string;
   /** A picture item's chart or diagram, as SVG built from numbers only. */
   figure?: string;
+  /** A pattern the student has never met: a guess, with no penalty, and the answer teaches it. */
+  guess?: boolean;
   options: { id: string; name: string }[];
 };
 
@@ -528,7 +530,11 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
     for (const alone of kept.filter((s) => s.kind !== "c" && s.kind !== "x" && s.kind !== "a" && patternOfSingle(s) === id)) after.set(alone, pair);
   }
   const spaced = spaceOut(kept, r, after);
-  return spaced.map((s) => render(s, seed));
+  // Mark first meetings honestly as guesses.
+  return spaced.map((s) => {
+    const item = render(s, seed);
+    return item.kind === "spot" && state(leadOf(s)).status === "UNKNOWN" ? { ...item, guess: true } : item;
+  });
 }
 
 /**

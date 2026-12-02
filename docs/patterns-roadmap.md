@@ -53,7 +53,7 @@ comes back later in the same drill), and explanations for wrong picks.
     Give XP for mastery steps, not for volume. No public leaderboards.
 13. **Catch confident errors** (Early). Sometimes ask "how sure are you?"; confident mistakes get
     corrected better and reveal mix-ups. Fast-and-wrong can stand in for confidence.
-14. **Guess-then-learn for unseen patterns** (Moderate). Patterns not yet taught can appear as
+14. **[Done] Guess-then-learn for unseen patterns** (Moderate). Patterns not yet taught can appear as
     "guess first" items, with no penalty, and say so honestly.
 15. **Teacher view** of class pattern progress (not built yet).
 16. **Prisma and Vitest major upgrades** for remaining security advisories (separate decision).

@@ -52,7 +52,7 @@ export function updateMessage(before: PatternState, after: PatternState, needSub
     return "Still automatic.";
   }
   if (after.run === 0) {
-    if (before.status === "UNKNOWN") return "New to you. It will come back soon.";
+    if (before.status === "UNKNOWN") return "New to you: a guess costs nothing, and now you know it. It will come back soon.";
     if (kind === "compare") return "Telling these apart takes practice. Pairs like this will come back.";
     return "Missed, so automatic starts again from here. It will come back soon.";
   }
