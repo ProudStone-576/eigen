@@ -29,7 +29,7 @@ import { TEMPLATES, generate } from "@/lib/patterns/generators";
 import { PROBLEMS, PROBLEM_VARIANTS, checkNumber, makeProblem, parseAnswer } from "@/lib/patterns/problems";
 import { FIGURES, drawFigure } from "@/lib/patterns/figures";
 import { quickLimit, fitToExam, applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
-import { describeChanges, updateMessage, XP_PATTERN, xpForChanges } from "@/lib/patterns/report";
+import { classPatternMixups, describeChanges, summarisePatterns, updateMessage, XP_PATTERN, xpForChanges } from "@/lib/patterns/report";
 
 const plain = (t: string) => !/[$\t\n\r]/.test(t);
 const opened = allNodes.map((n) => n.id);
@@ -578,6 +578,26 @@ describe("same-or-different follow-up", () => {
         expect(fits.map((o) => o.id)).toEqual([gr.a.id]);
       }
     }
+  });
+});
+
+describe("teacher summaries", () => {
+  it("count each student's patterns and rank the class's mix-ups", () => {
+    const rows = [
+      { userId: "a", patternId: "symmetry", status: "SOLID" as const, confusedWith: null },
+      { userId: "a", patternId: "logs", status: "MISCONCEPTION" as const, confusedWith: "exponential" },
+      { userId: "b", patternId: "logs", status: "MISCONCEPTION" as const, confusedWith: "exponential" },
+      { userId: "b", patternId: "chain", status: "LANDED" as const, confusedWith: null },
+      { userId: "b", patternId: "undo", status: "MISCONCEPTION" as const, confusedWith: "chain" },
+      { userId: "b", patternId: "gone-pattern", status: "SOLID" as const, confusedWith: null },
+    ];
+    const by = summarisePatterns(rows);
+    expect(by.get("a")).toMatchObject({ automatic: 1, recognised: 0, seen: 0 });
+    expect(by.get("a")!.mixedUp).toEqual([{ pattern: "logs", name: patternById.get("logs")!.name, confusedWith: "exponential", withName: patternById.get("exponential")!.name }]);
+    expect(by.get("b")).toMatchObject({ automatic: 0, recognised: 1 });
+    const mix = classPatternMixups(rows);
+    expect(mix[0]).toMatchObject({ pattern: "logs", confusedWith: "exponential", students: 2 });
+    expect(mix[1]).toMatchObject({ pattern: "undo", confusedWith: "chain", students: 1 });
   });
 });
 

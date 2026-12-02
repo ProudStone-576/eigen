@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { PATTERNS } from "@/lib/patterns/catalogue";
+import { classPatternMixups, summarisePatterns } from "@/lib/patterns/report";
+import { patternRowsFor } from "@/lib/patterns/store";
 import { notFound } from "next/navigation";
 import { requireStaff } from "@/lib/auth/context";
 import { canManageClass, isAdmin, isStaff } from "@/lib/auth/permissions";
@@ -38,6 +41,9 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
   const exams = await prisma.examRecord.findMany({ where: { userId: { in: students.map((s) => s.id) } }, select: { userId: true, scope: true, createdAt: true, score: true, total: true } });
   const examsBy = (uid: string) => exams.filter((e) => e.userId === uid);
   const mixups = classMisconceptions(students.map((s) => s.progress)).slice(0, 8);
+  const patternRows = await patternRowsFor(students.map((s) => s.id));
+  const patternsBy = patternRows ? summarisePatterns(patternRows) : null;
+  const patternMixups = patternRows ? classPatternMixups(patternRows).slice(0, 8) : [];
   const tracks = trackProgress([]).map((t) => t.track);
   const now = new Date();
   const joinUrl = `${await siteOrigin()}/signup?code=${cls.joinCode}`;
@@ -173,6 +179,35 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
         </section>
       )}
 
+      {patternMixups.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-serif text-xl font-semibold">Big patterns mixed up in this class</h2>
+          <p className="text-sm text-[var(--muted)]">Students picked the same wrong pattern twice. Putting the two side by side in class, with examples that differ in only that one way, is the quickest fix.</p>
+          <table className="ledger">
+            <thead>
+              <tr>
+                <th>Pattern</th>
+                <th>Taken for</th>
+                <th className="num">Students</th>
+              </tr>
+            </thead>
+            <tbody>
+              {patternMixups.map((m) => (
+                <tr key={`${m.pattern}|${m.confusedWith}`}>
+                  <td className="font-medium">
+                    <Link href={`/patterns#${m.pattern}`} className="hover:text-[var(--accent)]">{m.name}</Link>
+                  </td>
+                  <td>
+                    <Link href={`/patterns#${m.confusedWith}`} className="hover:text-[var(--accent)]">{m.withName}</Link>
+                  </td>
+                  <td className="num text-[var(--mis)]">{m.students}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       <section className="space-y-3">
         <h2 className="font-serif text-xl font-semibold">Register</h2>
         {students.length === 0 ? (
@@ -186,6 +221,7 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
                   <th>Last active</th>
                   <th className="num">Streak</th>
                   <th className="num">Mastered</th>
+                  {patternsBy && <th className="num" title="Big patterns spotted automatically">Patterns</th>}
                   {tracks.map((t) => (
                     <th key={t}>{t}</th>
                   ))}
@@ -211,6 +247,11 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
                       <td className="num">
                         {c.solid}/{c.total}
                       </td>
+                      {patternsBy && (
+                        <td className="num" title={`${patternsBy.get(s.id)?.recognised ?? 0} recognised, ${patternsBy.get(s.id)?.mixedUp.length ?? 0} mixed up`}>
+                          {patternsBy.get(s.id)?.automatic ?? 0}/{PATTERNS.length}
+                        </td>
+                      )}
                       {tp.map((t) => (
                         <td key={t.track} className="min-w-24 align-middle" title={`${t.done} of ${t.total} learned, ${t.solid} mastered`}>
                           <div className="meter">

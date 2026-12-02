@@ -8,6 +8,9 @@ import { course, getNode } from "@/lib/content";
 import type { Status } from "@/lib/learning/rules";
 import { assignmentProgress, liveMisconceptions, scopeTitle, statusCounts } from "@/lib/learning/summary";
 import { ResetPassword } from "./ResetPassword";
+import { PATTERNS } from "@/lib/patterns/catalogue";
+import { summarisePatterns } from "@/lib/patterns/report";
+import { patternRowsFor } from "@/lib/patterns/store";
 
 export const metadata = { title: "Student" };
 
@@ -27,11 +30,13 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
     select: { id: true, name: true, email: true, xp: true, streakDays: true, lastActiveOn: true, createdAt: true, mustChangePassword: true, progress: { select: { nodeId: true, status: true, misconceptionId: true } } },
   });
   if (!s) notFound();
-  const [exams, attempts, assignments] = await Promise.all([
+  const [exams, attempts, assignments, patternRows] = await Promise.all([
     prisma.examRecord.findMany({ where: { userId: id }, orderBy: { createdAt: "desc" }, take: 12 }),
     prisma.attempt.findMany({ where: { userId: id }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, nodeId: true, step: true, correct: true, misconceptionId: true, createdAt: true } }),
     prisma.assignment.findMany({ where: { archived: false, classroomId: { in: visibleClassIds } }, orderBy: { createdAt: "desc" } }),
+    patternRowsFor([id]),
   ]);
+  const patterns = patternRows ? (summarisePatterns(patternRows).get(id) ?? { automatic: 0, recognised: 0, seen: 0, mixedUp: [] }) : null;
   const by = new Map(s.progress.map((p) => [p.nodeId, p]));
   const counts = statusCounts(s.progress);
   const mis = liveMisconceptions(s.progress);
@@ -79,6 +84,26 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {patterns && (
+        <section className="card space-y-2">
+          <h2 className="text-lg font-semibold">Big patterns</h2>
+          <p className="text-sm">
+            {patterns.automatic} automatic · {patterns.recognised} recognised · {patterns.seen} seen · {patterns.mixedUp.length} mixed up · of {PATTERNS.length}
+          </p>
+          {patterns.mixedUp.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {patterns.mixedUp.map((m) => (
+                <li key={m.pattern}>
+                  <Link href={`/patterns#${m.pattern}`} className="font-medium hover:text-[var(--accent)]">{m.name}</Link>
+                  <span className="text-[var(--muted)]"> taken for </span>
+                  {m.confusedWith ? <Link href={`/patterns#${m.confusedWith}`} className="font-medium hover:text-[var(--accent)]">{m.withName}</Link> : m.withName}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

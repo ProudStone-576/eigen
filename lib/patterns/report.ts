@@ -162,3 +162,39 @@ export function xpForChanges(changes: { before: PatternState; after: PatternStat
   }
   return xp;
 }
+
+// ---------- teacher views ----------
+
+export type PatternRow = { userId: string; patternId: string; status: Status; confusedWith: string | null };
+export type StudentPatterns = { automatic: number; recognised: number; seen: number; mixedUp: { pattern: string; name: string; confusedWith: string | null; withName: string }[] };
+
+/** Per student: how many patterns are automatic, recognised, seen, and which are mixed up with what. */
+export function summarisePatterns(rows: PatternRow[]): Map<string, StudentPatterns> {
+  const out = new Map<string, StudentPatterns>();
+  for (const r of rows) {
+    if (!patternById.has(r.patternId)) continue;
+    const s = out.get(r.userId) ?? { automatic: 0, recognised: 0, seen: 0, mixedUp: [] };
+    if (r.status === "SOLID") s.automatic++;
+    else if (r.status === "LANDED") s.recognised++;
+    else if (r.status === "EDGE") s.seen++;
+    else if (r.status === "MISCONCEPTION") s.mixedUp.push({ pattern: r.patternId, name: name(r.patternId), confusedWith: r.confusedWith, withName: name(r.confusedWith) });
+    out.set(r.userId, s);
+  }
+  return out;
+}
+
+/** The class's most common mix-ups: which pattern is taken for which, and by how many students. */
+export function classPatternMixups(rows: PatternRow[]): { pattern: string; name: string; confusedWith: string; withName: string; students: number }[] {
+  const count = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.status !== "MISCONCEPTION" || !r.confusedWith || !patternById.has(r.patternId)) continue;
+    const key = `${r.patternId}|${r.confusedWith}`;
+    count.set(key, (count.get(key) ?? new Set()).add(r.userId));
+  }
+  return [...count.entries()]
+    .map(([key, users]) => {
+      const [pattern, confusedWith] = key.split("|");
+      return { pattern, name: name(pattern), confusedWith, withName: name(confusedWith), students: users.size };
+    })
+    .sort((a, b) => b.students - a.students || a.name.localeCompare(b.name));
+}

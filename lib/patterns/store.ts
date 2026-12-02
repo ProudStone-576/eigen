@@ -332,3 +332,14 @@ export async function setExamDate(userId: string, examDate: Date | null): Promis
     return true;
   });
 }
+
+/**
+ * Pattern progress for students the caller has already been allowed to see
+ * (pass only ids from a scoped query). Null until the tables exist.
+ */
+export async function patternRowsFor(userIds: string[]): Promise<import("./report").PatternRow[] | null> {
+  if (!userIds.length) return [];
+  return orNothing<import("./report").PatternRow[] | null>(null, () =>
+    prisma.patternProgress.findMany({ where: { userId: { in: userIds } }, select: { userId: true, patternId: true, status: true, confusedWith: true } }),
+  );
+}

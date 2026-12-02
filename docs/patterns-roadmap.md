@@ -55,7 +55,7 @@ comes back later in the same drill), and explanations for wrong picks.
     corrected better and reveal mix-ups. Fast-and-wrong can stand in for confidence.
 14. **[Done] Guess-then-learn for unseen patterns** (Moderate). Patterns not yet taught can appear as
     "guess first" items, with no penalty, and say so honestly.
-15. **Teacher view** of class pattern progress (not built yet).
+15. **[Done] Teacher view** of class pattern progress: student page (counts, mix-ups) and class page (automatic per student, most common mix-ups).
 16. **Prisma and Vitest major upgrades** for remaining security advisories (separate decision).
 
 ## Keep as is
