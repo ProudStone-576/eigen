@@ -18,6 +18,7 @@ import { areNear, patternById, PATTERNS, type Pattern } from "./catalogue";
 import { hash, rng, shuffle } from "./random";
 import { generate, TEMPLATES, VARIANTS } from "./generators";
 import { checkNumber, makeProblem, PROBLEM_VARIANTS, PROBLEMS } from "./problems";
+import { drawFigure, FIGURE_VARIANTS, FIGURES } from "./figures";
 import { CONTRAST_PAIRS } from "./contrast";
 import { FRESH_PATTERN, isPatternDue, itemsIn, subjectsIn, type PatternEvent, type PatternState } from "./rules";
 import { patternsOf, PATTERN_TAGS } from "./tags";
@@ -30,6 +31,7 @@ export const TRANSFER_SIZE = 20;
 const OPTIONS = 4;
 /** Subject names for items that don't come from a course section. */
 export const EVERYDAY = "Everyday";
+export const PICTURES = "Pictures";
 export const REAL_LIFE = "Real life";
 
 export type SpotItem = {
@@ -43,6 +45,8 @@ export type SpotItem = {
   prompt: string;
   /** The second example of a "same or different?" pair. */
   promptB?: string;
+  /** A picture item's chart or diagram, as SVG built from numbers only. */
+  figure?: string;
   options: { id: string; name: string }[];
 };
 
@@ -107,7 +111,9 @@ type Single =
   | { kind: "s"; nodeId: string }
   | { kind: "t"; pattern: Pattern; example: number }
   /** One side of a look-alike pair, offered with its look-alike as a wrong option (a near miss). */
-  | { kind: "n"; pair: number; side: 0 | 1 };
+  | { kind: "n"; pair: number; side: 0 | 1 }
+  /** A picture: a generated chart or diagram of the pattern. */
+  | { kind: "v"; pattern: Pattern; template: number; variant: number };
 type Source = Single | { kind: "c"; a: Single; b: Single } | { kind: "x"; pair: number } | { kind: "a"; pattern: Pattern; template: number; variant: number };
 
 const trackOf = new Map(course.units.flatMap((u) => u.nodes.map((n) => [n.id, u.track] as const)));
@@ -117,7 +123,7 @@ const sideOf = (pair: number, side: 0 | 1) => (side === 0 ? CONTRAST_PAIRS[pair]
 const patternOfSingle = (s: Single): string => (s.kind === "s" ? patternsOf(s.nodeId)[0] : s.kind === "n" ? sideOf(s.pair, s.side).pattern : s.pattern.id);
 /** Patterns that must not appear as wrong options, because they fit too. */
 const fitsOf = (s: Single): string[] => (s.kind === "s" ? patternsOf(s.nodeId) : [patternOfSingle(s)]);
-const subjectOfSingle = (s: Single): string => (s.kind === "s" ? (trackOf.get(s.nodeId) ?? EVERYDAY) : EVERYDAY);
+const subjectOfSingle = (s: Single): string => (s.kind === "s" ? (trackOf.get(s.nodeId) ?? EVERYDAY) : s.kind === "v" ? PICTURES : EVERYDAY);
 function textOf(s: Single): string {
   switch (s.kind) {
     case "e":
@@ -130,10 +136,18 @@ function textOf(s: Single): string {
       return firstSentence(getNode(s.nodeId)!.summary);
     case "n":
       return sideOf(s.pair, s.side).text;
+    case "v":
+      return drawFigure(s.pattern.id, s.template, s.variant)!.caption;
   }
 }
 const keyOf = (s: Single): string =>
-  s.kind === "s" ? `s.${s.nodeId}` : s.kind === "g" ? `g.${s.pattern.id}.${s.template}.${s.variant}` : s.kind === "n" ? `n.${s.pair}.${s.side}` : `${s.kind}.${s.pattern.id}.${s.example}`;
+  s.kind === "s"
+    ? `s.${s.nodeId}`
+    : s.kind === "g" || s.kind === "v"
+      ? `${s.kind}.${s.pattern.id}.${s.template}.${s.variant}`
+      : s.kind === "n"
+        ? `n.${s.pair}.${s.side}`
+        : `${s.kind}.${s.pattern.id}.${s.example}`;
 /** "subject|item": what "automatic in three subjects" counts. */
 export const itemKey = (s: Single) => `${subjectOfSingle(s)}|${keyOf(s)}`;
 
@@ -144,7 +158,7 @@ export const itemKey = (s: Single) => `${subjectOfSingle(s)}|${keyOf(s)}`;
  */
 export function examplePrefix(itemId: string): string | null {
   const p = String(itemId).split("~");
-  if (p[0] !== "spot" || !["e", "g", "s", "t", "n"].includes(p[1]) || p.length < 4) return null;
+  if (p[0] !== "spot" || !["e", "g", "s", "t", "n", "v"].includes(p[1]) || p.length < 4) return null;
   return p.slice(0, -1).join("~") + "~";
 }
 
@@ -161,6 +175,11 @@ function parseSingle(key: string): Single | null {
     const pattern = patternById.get(p[1]);
     const [template, variant] = [Number(p[2]), Number(p[3])];
     return pattern && generate(pattern.id, template, variant) !== null ? { kind: "g", pattern, template, variant } : null;
+  }
+  if (p[0] === "v" && p.length === 4) {
+    const pattern = patternById.get(p[1]);
+    const [template, variant] = [Number(p[2]), Number(p[3])];
+    return pattern && drawFigure(pattern.id, template, variant) !== null ? { kind: "v", pattern, template, variant } : null;
   }
   if (p[0] === "s" && p.length === 2) return getNode(p[1]) && patternsOf(p[1]).length ? { kind: "s", nodeId: p[1] } : null;
   if ((p[0] === "e" || p[0] === "t") && p.length === 3) {
@@ -179,7 +198,8 @@ function idOf(s: Source, seed: string): string {
     case "t":
       return `spot~${s.kind}~${s.pattern.id}~${s.example}~${seed}`;
     case "g":
-      return `spot~g~${s.pattern.id}~${s.template}~${s.variant}~${seed}`;
+    case "v":
+      return `spot~${s.kind}~${s.pattern.id}~${s.template}~${s.variant}~${seed}`;
     case "n":
       return `spot~n~${s.pair}~${s.side}~${seed}`;
     case "s":
@@ -204,8 +224,8 @@ function parse(id: string): { source: Source; seed: string } | null {
     const s = parseSingle(`n.${p[2]}.${p[3]}`);
     return s ? { source: s, seed: p[4] } : null;
   }
-  if (p[1] === "g" && p.length === 6) {
-    const s = parseSingle(`g.${p[2]}.${p[3]}.${p[4]}`);
+  if ((p[1] === "g" || p[1] === "v") && p.length === 6) {
+    const s = parseSingle(`${p[1]}.${p[2]}.${p[3]}.${p[4]}`);
     return s ? { source: s, seed: p[5] } : null;
   }
   if (p[1] === "s" && p.length === 4) {
@@ -216,7 +236,7 @@ function parse(id: string): { source: Source; seed: string } | null {
     const a = parseSingle(p[2]);
     const b = parseSingle(p[3]);
     // Pairs come from the drill bank and sections only, and two different examples.
-    if (!a || !b || a.kind === "t" || b.kind === "t" || keyOf(a) === keyOf(b)) return null;
+    if (!a || !b || a.kind === "t" || b.kind === "t" || a.kind === "v" || b.kind === "v" || keyOf(a) === keyOf(b)) return null;
     return { source: { kind: "c", a, b }, seed: p[4] };
   }
   if (p[1] === "a" && p.length === 6) {
@@ -276,7 +296,8 @@ function render(s: Source, seed: string): SpotItem {
     return { id, kind: "compare", source: "Same or different?", prompt: a, promptB: b, options: COMPARE_OPTIONS };
   }
   const options = optionsFor(s, id).map((pid) => ({ id: pid, name: patternById.get(pid)!.name }));
-  const source = s.kind === "s" ? `From ${sectionNumber(s.nodeId)} ${getNode(s.nodeId)!.title}` : s.kind === "t" ? "New situation" : EVERYDAY;
+  const source = s.kind === "s" ? `From ${sectionNumber(s.nodeId)} ${getNode(s.nodeId)!.title}` : s.kind === "t" ? "New situation" : s.kind === "v" ? "Picture" : EVERYDAY;
+  if (s.kind === "v") return { id, kind: "spot", source, prompt: textOf(s), figure: drawFigure(s.pattern.id, s.template, s.variant)!.svg, options };
   return { id, kind: "spot", source, prompt: textOf(s), options };
 }
 
@@ -334,7 +355,8 @@ function candidates(patternId: string, opened: string[], r: () => number): Singl
   const everyday: Single[] = p.examples.map((_, example) => ({ kind: "e", pattern: p, example }));
   const generated: Single[] = (TEMPLATES[patternId] ?? []).map((_, template) => ({ kind: "g", pattern: p, template, variant: Math.floor(r() * VARIANTS) }));
   const sections: Single[] = opened.filter((id) => patternsOf(id)[0] === patternId && getNode(id)).map((nodeId) => ({ kind: "s", nodeId }));
-  return [...everyday, ...generated, ...sections];
+  const pictures: Single[] = (FIGURES[patternId] ?? []).map((_, template) => ({ kind: "v", pattern: p, template, variant: Math.floor(r() * FIGURE_VARIANTS) }));
+  return [...everyday, ...generated, ...sections, ...pictures];
 }
 
 /**
@@ -345,7 +367,7 @@ function candidates(patternId: string, opened: string[], r: () => number): Singl
 export function availableSubjects(patternId: string, opened: string[], realLife: boolean): number {
   const tracks = new Set(opened.filter((id) => patternsOf(id)[0] === patternId).map((id) => trackOf.get(id)));
   tracks.delete(undefined);
-  return 1 + (realLife ? 1 : 0) + tracks.size;
+  return 1 + (realLife ? 1 : 0) + (FIGURES[patternId]?.length ? 1 : 0) + tracks.size;
 }
 
 export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
@@ -362,19 +384,20 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
    * hand-written examples; after that, fresh generated ones, so the student
    * learns the pattern rather than a few sentences.
    */
-  const pick = (patternId: string): Single | null => {
+  const pick = (patternId: string, forPair = false): Single | null => {
     const st = state(patternId);
     const done = itemsIn(st.automaticIn);
     const doneSubjects = subjectsIn(st.automaticIn);
     const firstMeetings = st.status === "UNKNOWN";
     const scored = shuffle(candidates(patternId, input.opened, r), r)
-      .filter((s) => !used.has(keyOf(s)))
+      .filter((s) => !used.has(keyOf(s)) && !(forPair && s.kind === "v")) // pairs compare two texts
       .map((s) => ({
         s,
         score:
           (done.includes(itemKey(s)) ? 0 : 2) +
           (doneSubjects.includes(subjectOfSingle(s)) ? 0 : 1) +
-          (s.kind === "e" && firstMeetings ? 0.5 : s.kind === "g" && !firstMeetings ? 0.5 : 0),
+          // First meetings use the hand-written examples; after that, fresh generated examples and pictures share the lead.
+          (s.kind === "e" && firstMeetings ? 0.5 : (s.kind === "g" || s.kind === "v") && !firstMeetings ? 0.5 : 0),
       }));
     scored.sort((x, y) => y.score - x.score);
     const s = scored[0]?.s ?? null;
@@ -392,8 +415,8 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   // 1. Mix-ups: tell the two apart side by side, then name it alone.
   for (const id of byStatus((p) => p.status === "MISCONCEPTION").slice(0, MAX_MIXUPS)) {
     const other = state(id).confusedWith;
-    const a = pick(id);
-    const b = other && patternById.has(other) ? pick(other) : null;
+    const a = pick(id, true);
+    const b = other && patternById.has(other) ? pick(other, true) : null;
     if (a && b) out.push(r() < 0.5 ? { kind: "c", a, b } : { kind: "c", a: b, b: a });
     spot(id);
   }
@@ -438,8 +461,8 @@ export function buildDrill(seed: string, input: DrillInput): SpotItem[] {
   const building = byStatus((p) => p.status === "EDGE" || p.status === "LANDED").sort((x, y) => state(x).automaticIn.length - state(y).automaticIn.length);
   for (const id of building.slice(0, MAX_BUILDING)) spot(id);
   for (const id of [...building, ...ids].slice(0, SAME_PAIRS_PER_DRILL)) {
-    const a = pick(id);
-    const b = pick(id);
+    const a = pick(id, true);
+    const b = pick(id, true);
     if (a && b) out.push({ kind: "c", a, b });
   }
 

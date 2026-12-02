@@ -27,6 +27,7 @@ import {
 } from "@/lib/patterns/drill";
 import { TEMPLATES, generate } from "@/lib/patterns/generators";
 import { PROBLEMS, PROBLEM_VARIANTS, checkNumber, makeProblem, parseAnswer } from "@/lib/patterns/problems";
+import { FIGURES, drawFigure } from "@/lib/patterns/figures";
 import { fitToExam, applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
 import { describeChanges, updateMessage } from "@/lib/patterns/report";
 
@@ -387,7 +388,8 @@ describe("spot-the-pattern drill", () => {
       expect(items.length, seed).toBeGreaterThan(0);
       // Never the two examples already spotted fast, and mostly fresh generated ones once a pattern is known.
       for (const d of items) expect(["spot~e~proportion~0~", "spot~e~proportion~1~"].some((x) => d.id.startsWith(x)), d.id).toBe(false);
-      expect(items.some((d) => d.id.startsWith("spot~g~proportion~")), seed).toBe(true);
+      // A fresh generated example, or a picture (a subject it hasn't been spotted fast in yet).
+      expect(items.some((d) => d.id.startsWith("spot~g~proportion~") || d.id.startsWith("spot~v~proportion~")), seed).toBe(true);
     }
   });
 
@@ -430,10 +432,12 @@ describe("spot-the-pattern drill", () => {
   });
 
   it("counts the subjects a pattern can be met in", () => {
-    expect(availableSubjects("symmetry", [], false)).toBe(1);
-    expect(availableSubjects("symmetry", [], true)).toBe(2);
+    // Symmetry has pictures, so "Pictures" is a subject too.
+    expect(availableSubjects("symmetry", [], false)).toBe(2);
+    expect(availableSubjects("symmetry", [], true)).toBe(3);
+    expect(availableSubjects("overfitting", [], false)).toBe(1);
     const tracks = new Set(allNodes.filter((n) => PATTERN_TAGS[n.id][0] === "symmetry").map((n) => course.units.find((u) => u.nodes.includes(n))!.track));
-    expect(availableSubjects("symmetry", opened, true)).toBe(2 + tracks.size);
+    expect(availableSubjects("symmetry", opened, true)).toBe(3 + tracks.size);
   });
 });
 
@@ -536,6 +540,47 @@ describe("same-or-different follow-up", () => {
         expect(fits.map((o) => o.id)).toEqual([gr.a.id]);
       }
     }
+  });
+});
+
+describe("pictures", () => {
+  it("draw valid SVG for every figure template, with captions that never name the pattern", () => {
+    expect(Object.keys(FIGURES).length).toBeGreaterThanOrEqual(15);
+    for (const [pid, ts] of Object.entries(FIGURES)) {
+      expect(patternById.has(pid), pid).toBe(true);
+      ts.forEach((_, t) => {
+        for (let v = 0; v < 200; v++) {
+          const f = drawFigure(pid, t, v)!;
+          expect(f.svg.startsWith("<svg "), pid).toBe(true);
+          expect(f.svg.endsWith("</svg>"), pid).toBe(true);
+          expect(f.svg, `${pid} ${t} ${v}`).not.toMatch(/NaN|undefined|Infinity|<script|on[a-z]+=/i);
+          expect(plain(f.caption), f.caption).toBe(true);
+          expect(f.caption.toLowerCase(), f.caption).not.toContain(patternById.get(pid)!.name.toLowerCase());
+        }
+      });
+    }
+    expect(drawFigure("symmetry", 99, 1)).toBeNull();
+    expect(drawFigure("symmetry", 0, -1)).toBeNull();
+  });
+
+  it("appear in drills as picture items, gradable, and never inside a same-or-different pair", () => {
+    let seen = 0;
+    const progress = new Map<string, PatternState>(PATTERNS.map((p) => [p.id, { ...FRESH_PATTERN, status: "LANDED" as const, run: 2, automaticIn: ["Everyday|e.x.0|2026-11-01"] }]));
+    for (const seed of seeds) {
+      for (const d of buildDrill(seed, fresh({ progress }))) {
+        if (d.id.startsWith("spot~v~")) {
+          seen++;
+          expect(d.figure?.startsWith("<svg")).toBe(true);
+          expect(d.source).toBe("Picture");
+          const g = gradeItem(d.id, rightOption(d)[0], 1000);
+          if ("error" in g || g.grade.kind !== "spot") throw new Error("not gradable");
+          expect(g.effects[0].event).toMatchObject({ key: expect.stringMatching(/^Pictures\|v\./) });
+        }
+        if (d.kind === "compare") expect(d.id, d.id).not.toMatch(/[~.]v\./);
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(gradeItem("spot~c~v.symmetry.0.1~e.symmetry.0~abc", "same", 1)).toHaveProperty("error");
   });
 });
 

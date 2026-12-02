@@ -41,7 +41,7 @@ comes back later in the same drill), and explanations for wrong picks.
    per attempt and later fit an adaptive model (FSRS-style) instead of fixed doubling.
 9. **[Done] Fewer patterns per day, more tries each** (Early). 20 items across 35 patterns is ~0.6 tries per
    pattern per day. Focus each day on fewer patterns. Introduce about 1–2 new patterns a day.
-10. **Pictures alongside text** (Moderate). Graphs/diagrams for visual patterns (exponential curve,
+10. **[Done] Pictures alongside text** (Moderate). Matching a picture to a text example is still to do. Graphs/diagrams for visual patterns (exponential curve,
     bell, U-shape, flat top, symmetry, shadow, balance). Ask students to match picture to text.
 
 ## Do later

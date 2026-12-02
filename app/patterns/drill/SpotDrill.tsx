@@ -233,11 +233,17 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
             </div>
           ))}
         </div>
+      ) : it.figure ? (
+        <figure className="border-y border-[var(--rule)] py-3">
+          {/* Built on the server from numbers and fixed labels only. */}
+          <div className="text-[var(--fg)]" dangerouslySetInnerHTML={{ __html: it.figure }} />
+          <figcaption className="mt-1 text-sm text-[var(--muted)]">{it.prompt}</figcaption>
+        </figure>
       ) : (
         <MathText as="div" text={it.prompt} className="min-h-[4.5rem] font-serif text-xl leading-relaxed" />
       )}
       <p className="text-sm text-[var(--muted)]">
-        {it.kind === "compare" ? "Is the pattern underneath the same?" : it.kind === "apply" ? (it.input === "number" ? "Work it out and type your answer." : "Pick the best answer.") : "Which big pattern is this?"}
+        {it.kind === "compare" ? "Is the pattern underneath the same?" : it.figure ? "Which big pattern does this picture show?" : it.kind === "apply" ? (it.input === "number" ? "Work it out and type your answer." : "Pick the best answer.") : "Which big pattern is this?"}
       </p>
       {it.kind === "apply" && it.input === "number" ? (
         <form
