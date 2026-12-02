@@ -32,7 +32,7 @@ comes back later in the same drill), and explanations for wrong picks.
    offered as wrong answers, which makes items easy. Keep that rule for new patterns; once a pattern
    is LANDED, allow a near pattern as a wrong option on examples that clearly fit only one. Aim for
    about 80% first-try accuracy overall.
-6. **"Where else?" as a question** (Moderate). Ask "where else have you seen this?" first, then show
+6. **[Done] "Where else?" as a question** (Moderate). Ask "where else have you seen this?" first, then show
    the links. Learned sections first, at most one forward link. File: `components/patterns/WhereElse.tsx`.
 7. **"Same or different?" asks what is shared** (Moderate). After the answer, ask the student to pick
    the shared idea, then state the principle.
