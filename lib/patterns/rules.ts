@@ -104,6 +104,21 @@ export function isAutomatic(keys: string[], available: number): boolean {
   return itemsIn(keys).length >= ITEMS_FOR_AUTOMATIC && subjectsIn(keys).length >= subjectsNeeded(available) && daysIn(keys) >= DAYS_FOR_AUTOMATIC;
 }
 
+/**
+ * Fit a review gap to the student's exam. The best gap between reviews shrinks
+ * as the test gets closer (Cepeda et al. 2008: roughly 20–40% of the time left
+ * for a test a week or two away, 5–10% for one a year away), so the gap is
+ * capped at a share of the days left. That also keeps every review before the
+ * exam. With no exam date, or once it has passed, the gap is unchanged.
+ */
+export function fitToExam(days: number, now: Date, examAt?: Date | null): number {
+  if (!examAt) return days;
+  const left = Math.floor((examAt.getTime() - now.getTime()) / DAY_MS);
+  if (left <= 1) return days;
+  const share = left <= 14 ? 0.3 : left <= 60 ? 0.2 : 0.1;
+  return Math.min(days, Math.max(1, Math.floor(left * share)));
+}
+
 export const isPatternDue = (p: PatternState, now: Date) => p.status === "SOLID" && p.dueAt !== null && p.dueAt.getTime() <= now.getTime();
 
 const due = (now: Date, days: number) => new Date(now.getTime() + days * DAY_MS);
@@ -123,13 +138,14 @@ function climbing(p: PatternState, available: number, now: Date): PatternState {
  * pattern in so far (everyday life, real life when the tutor is on, and each
  * subject of a section they've opened where it is the main pattern).
  */
-export function applyPattern(p: PatternState, e: PatternEvent, available: number, now: Date): PatternState {
+export function applyPattern(p: PatternState, e: PatternEvent, available: number, now: Date, examAt?: Date | null): PatternState {
+  const gap = (days: number) => fitToExam(days, now, examAt);
   switch (e.type) {
     case "spot": {
       if (!e.correct) {
         if (p.status === "SOLID" && p.run > 0) {
           // A lapse: keep it, look again tomorrow, then carry on at half the old gap.
-          return { ...p, run: 0, confusedWith: e.chosen, confusions: 1, intervalDays: Math.max(1, Math.floor(p.intervalDays / 2)), reviewStreak: 0, dueAt: due(now, 1) };
+          return { ...p, run: 0, confusedWith: e.chosen, confusions: 1, intervalDays: gap(Math.max(1, Math.floor(p.intervalDays / 2))), reviewStreak: 0, dueAt: due(now, 1) };
         }
         const confusions = e.chosen === p.confusedWith ? p.confusions + 1 : 1;
         const missed: PatternState = { ...p, run: 0, automaticIn: [], confusedWith: e.chosen, confusions };
@@ -143,9 +159,12 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
       if (p.status === "MISCONCEPTION") return { ...next, confusions: p.confusions }; // a mix-up is cleared side by side, not topped up
       if (p.status === "SOLID") {
         if (!isPatternDue(p, now)) return next;
-        if (!quick) return { ...next, dueAt: due(now, p.intervalDays) }; // still right, not yet faster: same gap again
+        if (!quick) {
+          const same = gap(p.intervalDays); // still right, not yet faster: same gap again
+          return { ...next, intervalDays: same, dueAt: due(now, same) };
+        }
         // After a lapse (no reviews passed since, gap already halved) carry on at the halved gap; otherwise double it.
-        const intervalDays = p.reviewStreak === 0 && p.intervalDays > 1 ? p.intervalDays : nextInterval(p.intervalDays);
+        const intervalDays = gap(p.reviewStreak === 0 && p.intervalDays > 1 ? p.intervalDays : nextInterval(p.intervalDays));
         return { ...next, intervalDays, reviewStreak: p.reviewStreak + 1, dueAt: due(now, intervalDays) };
       }
       return climbing(next, available, now);

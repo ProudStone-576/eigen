@@ -36,7 +36,7 @@ comes back later in the same drill), and explanations for wrong picks.
    the links. Learned sections first, at most one forward link. File: `components/patterns/WhereElse.tsx`.
 7. **[Done] "Same or different?" asks what is shared** (Moderate). After the answer, ask the student to pick
    the shared idea, then state the principle.
-8. **Review schedule knows the exam date** (Moderate). Best gap is ~20–40% of time-to-test for near
+8. **[Done, exam-date part] Review schedule knows the exam date** (Moderate). Still to do: fit an adaptive (FSRS-style) model once enough attempts are logged. Best gap is ~20–40% of time-to-test for near
    exams, ~5–10% for far ones. Cap intervals by the student's exam date. Log accuracy + response time
    per attempt and later fit an adaptive model (FSRS-style) instead of fixed doubling.
 9. **Fewer patterns per day, more tries each** (Early). 20 items across 35 patterns is ~0.6 tries per
@@ -78,6 +78,6 @@ the pattern as you practise; the app makes that practice the right kind". Make t
 
 ## Before going live
 
-- Run `prisma/sql/004_patterns.sql` in Neon, or pattern progress is never saved.
+- Run `prisma/sql/004_patterns.sql` then `prisma/sql/005_pattern_settings.sql` in Neon, or pattern progress (and the exam date) is never saved.
 - The Claude check for real-life examples has never been run live; test it once `ANTHROPIC_API_KEY` is set.
 - Some numbers in the reports came from abstracts only; check against full papers before quoting.

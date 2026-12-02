@@ -77,6 +77,8 @@ export async function recordDrillAnswer(args: {
   timeZone?: string;
 }): Promise<Recorded> {
   const notSaved: Recorded = { saved: false, repeat: false, changes: [], xpGained: 0 };
+  // Read outside the transaction: a missing settings table must not abort saving the answer.
+  const examAt = await getExamDate(args.userId);
   return orNothing(notSaved, () =>
     prisma.$transaction(async (tx) => {
       const repeat = !!(await tx.patternAttempt.findFirst({ where: { userId: args.userId, itemId: args.itemId }, select: { id: true } }));
@@ -106,7 +108,7 @@ export async function recordDrillAnswer(args: {
           const event: PatternEvent = raw.type === "spot" ? { ...raw, fresh, day } : raw;
           const row = await tx.patternProgress.findUnique({ where: { userId_patternId: { userId: args.userId, patternId: pattern } } });
           const before = row ? toState(row) : FRESH_PATTERN;
-          const after = applyPattern(before, event, availableSubjects(pattern, args.opened, args.realLife), now);
+          const after = applyPattern(before, event, availableSubjects(pattern, args.opened, args.realLife), now, examAt);
           changes.push({ pattern, before, after, kind: event.type });
           if (after !== before) await save(tx, args.userId, pattern, after);
         }
@@ -147,10 +149,10 @@ async function countDay(tx: Tx, userId: string, xp: number, timeZone?: string) {
 }
 
 /** Apply one event outside the drill (a confirmed real-life example). */
-export async function applyPatternEvent(tx: Tx, userId: string, effect: Effect, available: number): Promise<Change> {
+export async function applyPatternEvent(tx: Tx, userId: string, effect: Effect, available: number, examAt?: Date | null): Promise<Change> {
   const row = await tx.patternProgress.findUnique({ where: { userId_patternId: { userId, patternId: effect.pattern } } });
   const before = row ? toState(row) : FRESH_PATTERN;
-  const after = applyPattern(before, effect.event, available, new Date());
+  const after = applyPattern(before, effect.event, available, new Date(), examAt);
   if (after !== before) await save(tx, userId, effect.pattern, after);
   return { pattern: effect.pattern, before, after, kind: effect.event.type };
 }
@@ -258,6 +260,7 @@ export async function recordNote(args: {
   available: number;
   timeZone?: string;
 }): Promise<{ saved: false } | { saved: true; id: string; change: Change | null; xpGained: number }> {
+  const examAt = await getExamDate(args.userId);
   return orNothing<{ saved: false } | { saved: true; id: string; change: Change | null; xpGained: number }>({ saved: false }, () =>
     prisma.$transaction(async (tx) => {
       const note = await tx.patternNote.create({
@@ -266,7 +269,7 @@ export async function recordNote(args: {
       });
       const fits = args.verdict === "fits";
       const change = fits
-        ? await applyPatternEvent(tx, args.userId, { pattern: args.patternId, event: { type: "wild", fits: true, key: `Real life|w.${note.id}`, day: args.day } }, args.available)
+        ? await applyPatternEvent(tx, args.userId, { pattern: args.patternId, event: { type: "wild", fits: true, key: `Real life|w.${note.id}`, day: args.day } }, args.available, examAt)
         : null;
       const xpGained = fits ? XP_PATTERN.wild : 0;
       await countDay(tx, args.userId, xpGained, args.timeZone);
@@ -313,5 +316,20 @@ export async function recentAccuracy(userId: string): Promise<number | null> {
     const right = rows.find((r) => r.correct)?._count._all ?? 0;
     const total = rows.reduce((n, r) => n + r._count._all, 0);
     return total >= 20 ? right / total : null;
+  });
+}
+
+// ---------- settings ----------
+
+/** The student's exam date, or null (also while the settings table doesn't exist yet). */
+export async function getExamDate(userId: string): Promise<Date | null> {
+  return orNothing<Date | null>(null, async () => (await prisma.patternSettings.findUnique({ where: { userId }, select: { examDate: true } }))?.examDate ?? null);
+}
+
+/** Save or clear the exam date. False if it can't be saved on this site yet. */
+export async function setExamDate(userId: string, examDate: Date | null): Promise<boolean> {
+  return orNothing(false, async () => {
+    await prisma.patternSettings.upsert({ where: { userId }, create: { userId, examDate }, update: { examDate } });
+    return true;
   });
 }

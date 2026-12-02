@@ -5,7 +5,8 @@ import { PATTERNS, patternById } from "@/lib/patterns/catalogue";
 import { availableSubjects } from "@/lib/patterns/drill";
 import { patternStats, STATUS_ORDER, transferResults } from "@/lib/patterns/report";
 import { FRESH_PATTERN, isPatternDue, PATTERN_STATUS_WORD, subjectsIn, subjectsNeeded } from "@/lib/patterns/rules";
-import { loadPatternReport } from "@/lib/patterns/store";
+import { getExamDate, loadPatternReport } from "@/lib/patterns/store";
+import { ExamDateForm } from "./ExamDateForm";
 import { tutorEnabled } from "@/lib/tutor";
 
 export const metadata = { title: "Your patterns" };
@@ -17,7 +18,7 @@ const VERDICT: Record<string, string> = { fits: "Fits", partly: "Partly", no: "D
 export default async function PatternProgressPage() {
   const ctx = await requireOrg();
   const userId = ctx.user.id;
-  const [progress, report] = await Promise.all([loadProgress(userId), loadPatternReport(userId)]);
+  const [progress, report, examDate] = await Promise.all([loadProgress(userId), loadPatternReport(userId), getExamDate(userId)]);
   const opened = [...progress.entries()].filter(([, p]) => p.status !== "UNKNOWN").map(([id]) => id);
   const realLife = tutorEnabled();
   const now = new Date();
@@ -57,6 +58,15 @@ export default async function PatternProgressPage() {
           <Link href="/patterns/test" className="btn-ghost">Monthly test</Link>
         </div>
       </header>
+
+      {report.stored && (
+        <section>
+          <h2 className="font-serif text-xl font-semibold">Your exam</h2>
+          <div className="mt-2">
+            <ExamDateForm initial={examDate ? examDate.toISOString().slice(0, 10) : null} />
+          </div>
+        </section>
+      )}
 
       {mixups.length > 0 && (
         <section>

@@ -21,7 +21,7 @@ import { hintFor, tutorEnabled, type HintResult } from "@/lib/tutor";
 import { nextPracticeQuestion, type PracticeQuestion } from "@/lib/learning/practice";
 import { buildExam, gradeExam, type ExamAnswer, type ExamPaper, type ExamResult } from "@/lib/learning/exam";
 import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, QUICK_MS, retryItem, transferSeed, type SpotItem } from "@/lib/patterns/drill";
-import { loadPatternProgress, notesOn, recentAccuracy, recordDrillAnswer, recordNote, recordTransfer, transferTaken } from "@/lib/patterns/store";
+import { loadPatternProgress, notesOn, recentAccuracy, recordDrillAnswer, recordNote, recordTransfer, setExamDate, transferTaken } from "@/lib/patterns/store";
 import { checkExample, WILD_MAX, WILD_MIN, WILD_PER_DAY } from "@/lib/patterns/wild";
 import { patternById } from "@/lib/patterns/catalogue";
 import { subjectsNeeded } from "@/lib/patterns/rules";
@@ -377,6 +377,22 @@ export async function addWildNote(input: { patternId: string; text: string; day:
   const c = saved.change;
   const update = c && c.after !== c.before ? updateMessage(c.before, c.after, subjectsNeeded(availableSubjects(patternId, opened, tutorEnabled())), "wild") : null;
   return { saved: true, checked: check.checked, verdict, feedback, update, xpGained: saved.xpGained };
+}
+
+/** Save (or clear, with an empty string) the date of the exam the student is preparing for. */
+export async function savePatternExamDate(input: { date: string }): Promise<{ ok: true; date: string | null } | { error: string }> {
+  const l = await learner();
+  if ("error" in l) return l;
+  const raw = String(input.date ?? "").trim();
+  if (!raw) return (await setExamDate(l.user.id, null)) ? { ok: true, date: null } : { error: "Settings can't be saved on this site yet." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { error: "Pick a date." };
+  const date = new Date(`${raw}T09:00:00Z`);
+  const days = (date.getTime() - Date.now()) / 86_400_000;
+  if (!Number.isFinite(days) || days < 0) return { error: "Pick a date in the future." };
+  if (days > 3 * 365) return { error: "Pick a date within the next three years." };
+  if (!(await setExamDate(l.user.id, date))) return { error: "Settings can't be saved on this site yet." };
+  revalidatePath("/patterns/me");
+  return { ok: true, date: raw };
 }
 
 export async function startExam(input: { scope: string }): Promise<ExamPaper> {

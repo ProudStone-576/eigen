@@ -27,7 +27,7 @@ import {
 } from "@/lib/patterns/drill";
 import { TEMPLATES, generate } from "@/lib/patterns/generators";
 import { PROBLEMS, PROBLEM_VARIANTS, checkNumber, makeProblem, parseAnswer } from "@/lib/patterns/problems";
-import { applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
+import { fitToExam, applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
 import { describeChanges, updateMessage } from "@/lib/patterns/report";
 
 const plain = (t: string) => !/[$\t\n\r]/.test(t);
@@ -243,6 +243,24 @@ describe("pattern ladder", () => {
     const early = applyPattern(solid, spot(true, 1000, "Everyday|e.a.1"), 3, now);
     expect(early.intervalDays).toBe(solid.intervalDays);
     expect(early.dueAt).toEqual(solid.dueAt);
+  });
+
+  it("fits review gaps to the exam date: shorter as it nears, always before the day", () => {
+    const inDays = (d: number) => new Date(now.getTime() + d * 86_400_000);
+    expect(fitToExam(16, now, null)).toBe(16);
+    expect(fitToExam(16, now, inDays(10))).toBe(3); // 30% of 10 days
+    expect(fitToExam(16, now, inDays(40))).toBe(8); // 20% of 40
+    expect(fitToExam(16, now, inDays(300))).toBe(16); // 10% of 300 = 30, no cap needed
+    expect(fitToExam(64, now, inDays(300))).toBe(30);
+    expect(fitToExam(4, now, inDays(1))).toBe(4); // exam tomorrow or past: unchanged
+    expect(fitToExam(4, now, inDays(-5))).toBe(4);
+    for (const left of [3, 7, 20, 90, 400]) for (const d of [1, 2, 8, 32, 90]) expect(fitToExam(d, now, inDays(left)), `${d} with ${left} left`).toBeLessThan(left);
+    // A due review with the exam 10 days off: the gap would double to 16, but is capped at 3.
+    const solid: PatternState = { ...FRESH_PATTERN, status: "SOLID", run: 3, intervalDays: 8, reviewStreak: 2, dueAt: now };
+    const reviewed = applyPattern(solid, spot(true, 1000, "Everyday|g.a.1.1"), 3, now, inDays(10));
+    expect(reviewed.intervalDays).toBe(3);
+    expect(reviewed.dueAt!.getTime()).toBe(inDays(3).getTime());
+    expect(applyPattern(solid, spot(true, 1000, "Everyday|g.a.1.1"), 3, now, null).intervalDays).toBe(16);
   });
 
   it("counts a confirmed real-life example as a subject", () => {

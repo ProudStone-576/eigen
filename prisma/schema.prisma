@@ -175,6 +175,7 @@ model User {
   patternProgress    PatternProgress[]
   patternAttempts    PatternAttempt[]
   patternNotes       PatternNote[]
+  patternSettings    PatternSettings?
 }
 
 /// A question the teacher wrote in the app, attached to one concept. `data` is
@@ -372,4 +373,14 @@ model PatternNote {
 
   @@index([userId, createdAt])
   @@index([orgId, createdAt])
+}
+
+/// A student's pattern-drill settings. Kept out of User so the app still works
+/// before prisma/sql/005_pattern_settings.sql is applied.
+model PatternSettings {
+  userId    String    @id
+  /// The exam the student is preparing for: reviews are spaced to peak on it.
+  examDate  DateTime?
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { currentUser } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/security/rateLimit";
-import { exportPatternData } from "@/lib/patterns/store";
+import { exportPatternData, getExamDate } from "@/lib/patterns/store";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function GET() {
       hints: { orderBy: { createdAt: "asc" }, select: { nodeId: true, itemId: true, createdAt: true } },
     },
   });
-  const patterns = await exportPatternData(user.id);
+  const patterns = { ...(await exportPatternData(user.id)), patternExamDate: await getExamDate(user.id) };
   const orgs = await prisma.membership.findMany({ where: { userId: user.id }, select: { orgId: true } });
   for (const m of orgs) await audit({ orgId: m.orgId, actorId: user.id, action: "data.exported", targetType: "user", targetId: user.id, meta: { what: "own data" } });
   return new Response(JSON.stringify({ exportedAt: new Date().toISOString(), ...data, ...patterns }, null, 2), {
