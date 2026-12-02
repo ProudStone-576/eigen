@@ -20,7 +20,7 @@ import type { Response } from "@/lib/check";
 import { hintFor, tutorEnabled, type HintResult } from "@/lib/tutor";
 import { nextPracticeQuestion, type PracticeQuestion } from "@/lib/learning/practice";
 import { buildExam, gradeExam, type ExamAnswer, type ExamPaper, type ExamResult } from "@/lib/learning/exam";
-import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, QUICK_MS, transferSeed, type SpotItem } from "@/lib/patterns/drill";
+import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, QUICK_MS, retryItem, transferSeed, type SpotItem } from "@/lib/patterns/drill";
 import { loadPatternProgress, notesOn, recordDrillAnswer, recordNote, recordTransfer, transferTaken } from "@/lib/patterns/store";
 import { checkExample, WILD_MAX, WILD_MIN, WILD_PER_DAY } from "@/lib/patterns/wild";
 import { patternById } from "@/lib/patterns/catalogue";
@@ -259,7 +259,9 @@ export async function gradeSpotAnswer(input: { itemId: string; optionId: string;
     realLife: tutorEnabled(),
     timeZone: typeof input.timeZone === "string" ? input.timeZone.slice(0, 64) : undefined,
   });
-  return { grade: graded.grade, ...describeChanges(recorded, opened, tutorEnabled()) };
+  // A miss: another example of the same pattern, to show a few items later.
+  const retry = !graded.grade.correct && graded.grade.kind === "spot" ? retryItem(itemId, graded.grade.answer.id) : null;
+  return { grade: graded.grade, ...describeChanges(recorded, opened, tutorEnabled()), retry };
 }
 
 /** This month's pattern test: the paper, or the result if it has been taken. `day` is the student's local date. */

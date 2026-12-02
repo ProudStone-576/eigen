@@ -12,6 +12,7 @@ import {
   drillSeed,
   examplePrefix,
   gradeItem,
+  retryItem,
   monthOf,
   sectionsWith,
   DRILL_SIZE,
@@ -447,6 +448,18 @@ describe("generated examples", () => {
     expect(gradeItem("spot~g~proportion~0~42~abc", "proportion", 1)).toHaveProperty("grade");
     expect(gradeItem("spot~g~proportion~99~42~abc", "proportion", 1)).toHaveProperty("error");
     expect(gradeItem("spot~g~proportion~0~99999999~abc", "proportion", 1)).toHaveProperty("error");
+  });
+
+  it("give a missed pattern another look as a fresh example of the same pattern", () => {
+    const missed = "spot~e~proportion~1~abc";
+    const again = retryItem(missed, "proportion")!;
+    expect(again.id.startsWith("spot~g~proportion~")).toBe(true);
+    expect(again.id.endsWith("~abc")).toBe(true);
+    expect(retryItem(missed, "proportion")).toEqual(again);
+    const g = gradeItem(again.id, "proportion", 1000);
+    if ("error" in g || g.grade.kind !== "spot") throw new Error("not gradable");
+    expect(g.grade.answer.id).toBe("proportion");
+    expect(retryItem(missed, "nope")).toBeNull();
   });
 
   it("identify the example an item shows, without the seed", () => {

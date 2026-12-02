@@ -4,7 +4,7 @@
  */
 import type { Status } from "@/lib/learning/rules";
 import { patternById } from "./catalogue";
-import { availableSubjects, type ItemGrade } from "./drill";
+import { availableSubjects, type ItemGrade, type SpotItem } from "./drill";
 import { DAYS_FOR_AUTOMATIC, daysIn, ITEMS_FOR_AUTOMATIC, itemsIn, QUICK_MS, subjectsIn, subjectsNeeded, type PatternState } from "./rules";
 
 export type PatternUpdate = {
@@ -26,6 +26,8 @@ export type DrillAnswer = {
   saved: boolean;
   xpGained: number;
   updates: PatternUpdate[];
+  /** After a miss: another example of the same pattern, to show a few items later. */
+  retry?: SpotItem | null;
 };
 
 type Recorded = { saved: boolean; repeat: boolean; fresh?: boolean; changes: { pattern: string; before: PatternState; after: PatternState; kind: "spot" | "compare" | "wild" }[]; xpGained: number };

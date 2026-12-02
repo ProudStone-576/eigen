@@ -479,3 +479,19 @@ export function wildPattern(seed: string, progress: Map<string, PatternState>): 
   }
   return ids[0];
 }
+
+// ---------- another look after a miss ----------
+
+/**
+ * A fresh, generated example of a pattern the student just missed, to show a
+ * few items later in the same drill. Seeing it again soon, in new clothes,
+ * turns the error into learning while the correction is still fresh.
+ */
+export function retryItem(itemId: string, patternId: string): SpotItem | null {
+  const pattern = patternById.get(patternId);
+  const templates = TEMPLATES[patternId];
+  const seed = String(itemId).split("~").pop();
+  if (!pattern || !templates?.length || !seed) return null;
+  const r = rng(`retry~${itemId}`);
+  return render({ kind: "g", pattern, template: Math.floor(r() * templates.length), variant: Math.floor(r() * VARIANTS) }, seed);
+}

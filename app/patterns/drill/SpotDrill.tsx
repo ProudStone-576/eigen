@@ -15,6 +15,9 @@ const localDay = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const KEY = (day: string) => `eigen.spot.${day}`;
+/** At most this many missed patterns come back within one drill, each this many items later. */
+const MAX_AGAIN = 5;
+const AGAIN_AFTER = 3;
 const timeZone = () => {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -63,6 +66,8 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   const shownAt = useRef(0);
   const nextBtn = useRef<HTMLButtonElement>(null);
   const recorded = useRef<SpotItem[] | null>(null);
+  /** Items added after a miss ("another look"), so they can be labelled and capped. */
+  const againIds = useRef(new Set<string>());
 
   useEffect(() => setSaved(readSaved(day)), [day]);
 
@@ -76,6 +81,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
     setCurrent(null);
     setI(0);
     setStored(r.stored);
+    againIds.current = new Set();
     setItems(r.items);
   }, [day]);
 
@@ -97,8 +103,14 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
       const a = { item, chosen: optionId, ms, result: r };
       setCurrent(a);
       setAnswers((xs) => [...xs, a]);
+      // A miss comes back once, a few items later, as a fresh example.
+      const again = r.retry;
+      if (again && againIds.current.size < MAX_AGAIN && !againIds.current.has(again.id)) {
+        againIds.current.add(again.id);
+        setItems((xs) => (xs && !xs.some((x) => x.id === again.id) ? [...xs.slice(0, i + 1 + AGAIN_AFTER), again, ...xs.slice(i + 1 + AGAIN_AFTER)] : xs));
+      }
     },
-    [item, current, pending],
+    [item, current, pending, i],
   );
 
   const next = useCallback(() => {
@@ -176,7 +188,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
   return (
     <div className="space-y-4 border-t border-[var(--fg)] pt-5">
       <p className="tb-label flex justify-between gap-2">
-        <span>{it.source}</span>
+        <span>{againIds.current.has(it.id) ? `Another look · ${it.source}` : it.source}</span>
         <span className="tabular-nums">
           {i + 1} of {items.length}
         </span>
