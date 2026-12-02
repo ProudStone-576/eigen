@@ -23,8 +23,19 @@
  */
 import { nextInterval, type Status } from "@/lib/learning/rules";
 
-/** A right answer this fast (ms) counts as automatic. */
+/** A right answer this fast (ms) counts as automatic, for a short example; longer ones get longer (see quickLimit). */
 export const QUICK_MS = 5000;
+
+/**
+ * The time limit for "automatic" on one example. A flat limit partly measures
+ * reading speed, so it grows with the number of words (about 0.22 s a word,
+ * never under QUICK_MS), with a little extra for taking in a picture, and a
+ * ceiling of 12 s.
+ */
+export function quickLimit(text: string, picture = false): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.min(12_000, Math.max(QUICK_MS, 2000 + 220 * words) + (picture ? 1500 : 0));
+}
 /** Different subjects a pattern must be spotted fast in before it counts as automatic. */
 export const SUBJECTS_FOR_AUTOMATIC = 3;
 /** Different never-seen examples it must be spotted fast on. */
@@ -72,7 +83,7 @@ export type PatternEvent =
    * example before (it then can't count towards automatic); `day` is their
    * local date, YYYY-MM-DD.
    */
-  | { type: "spot"; correct: boolean; ms: number; key: string; chosen: string; fresh?: boolean; day?: string }
+  | { type: "spot"; correct: boolean; ms: number; key: string; chosen: string; fresh?: boolean; day?: string; limitMs?: number }
   /** Said whether two examples share a pattern. `other` is the other pattern in a "different" pair. */
   | { type: "compare"; correct: boolean; other: string | null }
   /**
@@ -153,7 +164,7 @@ export function applyPattern(p: PatternState, e: PatternEvent, available: number
         if (confusions >= MIXUP_AFTER) return { ...missed, status: "MISCONCEPTION", intervalDays: 0, reviewStreak: 0, dueAt: null };
         return { ...missed, status: "EDGE", intervalDays: 0, reviewStreak: 0, dueAt: null };
       }
-      const quick = e.ms <= QUICK_MS;
+      const quick = e.ms <= (e.limitMs ?? QUICK_MS);
       const automaticIn = quick && e.fresh !== false ? withEntry(p.automaticIn, e.key, e.day) : p.automaticIn;
       const next: PatternState = { ...p, run: p.run + 1, automaticIn, confusions: 0 };
       if (p.status === "MISCONCEPTION") return { ...next, confusions: p.confusions }; // a mix-up is cleared side by side, not topped up

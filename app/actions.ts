@@ -20,7 +20,7 @@ import type { Response } from "@/lib/check";
 import { hintFor, tutorEnabled, type HintResult } from "@/lib/tutor";
 import { nextPracticeQuestion, type PracticeQuestion } from "@/lib/learning/practice";
 import { buildExam, gradeExam, type ExamAnswer, type ExamPaper, type ExamResult } from "@/lib/learning/exam";
-import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, QUICK_MS, retryItem, transferSeed, type SpotItem } from "@/lib/patterns/drill";
+import { availableSubjects, buildDrill, buildTransferTest, drillSeed, gradeItem, monthOf, retryItem, transferSeed, type SpotItem } from "@/lib/patterns/drill";
 import { loadPatternProgress, notesOn, recentAccuracy, recordDrillAnswer, recordNote, recordTransfer, setExamDate, transferTaken } from "@/lib/patterns/store";
 import { checkExample, WILD_MAX, WILD_MIN, WILD_PER_DAY } from "@/lib/patterns/wild";
 import { patternById } from "@/lib/patterns/catalogue";
@@ -317,7 +317,7 @@ export async function submitPatternTest(input: { day: string; answers: { itemId:
   return {
     saved: saved.saved,
     right: graded.filter((g) => g.grade.kind === "spot" && g.grade.correct).length,
-    automatic: graded.filter((g) => g.grade.kind === "spot" && g.grade.correct && g.ms <= QUICK_MS).length,
+    automatic: graded.filter((g) => g.grade.kind === "spot" && g.grade.correct && g.ms <= g.grade.limitMs).length,
     total: graded.filter((g) => g.grade.kind === "spot").length,
     problems: { right: graded.filter((g) => g.grade.kind === "apply" && g.grade.correct).length, total: graded.filter((g) => g.grade.kind === "apply").length },
     review: graded.map((g) => ({

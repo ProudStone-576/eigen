@@ -173,7 +173,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
     if (!done || !items || recorded.current === items) return;
     recorded.current = items;
     const right = answers.filter((a) => a.result.grade.correct).length;
-    const quick = answers.filter((a) => a.result.grade.correct && a.ms <= quickMs).length;
+    const quick = answers.filter((a) => a.result.grade.kind === "spot" && a.result.grade.correct && a.ms <= a.result.grade.limitMs).length;
     const prev = readSaved(day);
     const s = { right: (prev?.right ?? 0) + right, total: (prev?.total ?? 0) + answers.length, quick: (prev?.quick ?? 0) + quick, rounds: (prev?.rounds ?? 0) + 1 };
     writeSaved(day, s);
@@ -196,7 +196,7 @@ export function SpotDrill({ quickMs }: { quickMs: number }) {
         <ul className="list-disc space-y-1 pl-5 text-[var(--muted)]">
           <li>20 quick examples, from everyday life and from sections you have read, chosen for what you need most today.</li>
           <li>Don&rsquo;t solve anything. Just name the big pattern underneath, or say whether two examples share one.</li>
-          <li>Go with your first instinct. Right in under {quickMs / 1000} seconds counts as automatic.</li>
+          <li>Go with your first instinct. A fast right answer counts as automatic: about {quickMs / 1000} seconds for a short example, a little longer for long ones.</li>
           <li>Keys 1 to 4 pick an answer; Enter moves on.</li>
         </ul>
         {saved && (
@@ -385,7 +385,8 @@ function Results({ answers, quickMs, stored, onAgain, starting }: { answers: Ans
   const right = answers.filter((a) => a.result.grade.correct);
   const spots = answers.filter((a) => a.result.grade.kind === "spot");
   const problems = answers.filter((a) => a.result.grade.kind === "apply");
-  const quick = spots.filter((a) => a.result.grade.correct && a.ms <= quickMs);
+  const limit = (a: Answer) => (a.result.grade.kind === "spot" ? a.result.grade.limitMs : quickMs);
+  const quick = spots.filter((a) => a.result.grade.correct && a.ms <= limit(a));
   const xp = answers.reduce((k, a) => k + a.result.xpGained, 0);
   const updates = answers.flatMap((a) => a.result.updates);
   const nowAutomatic = [...new Map(updates.filter((u) => u.to === "SOLID" && u.from !== "SOLID").map((u) => [u.pattern, u])).values()];
@@ -396,7 +397,7 @@ function Results({ answers, quickMs, stored, onAgain, starting }: { answers: Ans
   const missed = new Map<string, Answer>();
   for (const a of answers) if (!a.result.grade.correct && !missed.has(leadOf(a).id)) missed.set(leadOf(a).id, a);
   const slow = new Map<string, Answer>();
-  for (const a of spots) if (a.result.grade.correct && a.ms > quickMs && !missed.has(leadOf(a).id) && !slow.has(leadOf(a).id)) slow.set(leadOf(a).id, a);
+  for (const a of spots) if (a.result.grade.correct && a.ms > limit(a) && !missed.has(leadOf(a).id) && !slow.has(leadOf(a).id)) slow.set(leadOf(a).id, a);
 
   return (
     <div className="space-y-6 border-t border-[var(--fg)] pt-5">
@@ -405,7 +406,7 @@ function Results({ answers, quickMs, stored, onAgain, starting }: { answers: Ans
           {right.length} of {answers.length} right
         </p>
         <p className="mt-1 text-[var(--muted)]">
-          {quick.length} of {spots.length} named automatically (right in under {quickMs / 1000} s) · typical time {secs(median(answers.map((a) => a.ms)))}
+          {quick.length} of {spots.length} named automatically (right and fast) · typical time {secs(median(answers.map((a) => a.ms)))}
           {problems.length > 0 && ` · ${problems.filter((a) => a.result.grade.correct).length} of ${problems.length} problems solved`}
           {xp > 0 && ` · +${xp} XP`}
         </p>

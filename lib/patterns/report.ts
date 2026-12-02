@@ -4,8 +4,8 @@
  */
 import type { Status } from "@/lib/learning/rules";
 import { patternById } from "./catalogue";
-import { availableSubjects, type ItemGrade, type SpotItem } from "./drill";
-import { DAYS_FOR_AUTOMATIC, daysIn, ITEMS_FOR_AUTOMATIC, itemsIn, QUICK_MS, subjectsIn, subjectsNeeded, type PatternState } from "./rules";
+import { availableSubjects, limitForItem, type ItemGrade, type SpotItem } from "./drill";
+import { DAYS_FOR_AUTOMATIC, daysIn, ITEMS_FOR_AUTOMATIC, itemsIn, subjectsIn, subjectsNeeded, type PatternState } from "./rules";
 
 export type PatternUpdate = {
   pattern: string;
@@ -48,7 +48,7 @@ export function updateMessage(before: PatternState, after: PatternState, needSub
   if (after.status === "SOLID" && after.run === 0) return `A slip. It stays automatic, comes back tomorrow, then every ${days(after.intervalDays)}.`;
   if (after.status === "SOLID") {
     if (after.intervalDays > before.intervalDays) return `Review done. Next one in ${days(after.intervalDays)}.`;
-    if (after.dueAt && before.dueAt && after.dueAt > before.dueAt) return `Right, but slower than ${QUICK_MS / 1000} s. Same gap again: ${days(after.intervalDays)}.`;
+    if (after.dueAt && before.dueAt && after.dueAt > before.dueAt) return `Right, but not yet fast. Same gap again: ${days(after.intervalDays)}.`;
     return "Still automatic.";
   }
   if (after.run === 0) {
@@ -65,7 +65,7 @@ export function updateMessage(before: PatternState, after: PatternState, needSub
     return `Fast. ${Math.min(items, ITEMS_FOR_AUTOMATIC)} of ${ITEMS_FOR_AUTOMATIC} new examples, ${Math.min(subjects, needSubjects)} of ${needSubjects} subject${needSubjects === 1 ? "" : "s"} towards automatic.`;
   }
   if (!fresh) return "Right. You have seen this example before, so it doesn't count towards automatic; new ones do.";
-  return `Right. Under ${QUICK_MS / 1000} s on an example you haven't seen counts towards automatic.`;
+  return "Right. A fast answer on an example you haven't seen counts towards automatic.";
 }
 
 export function describeChanges(recorded: Recorded, opened: string[], realLife: boolean): Omit<DrillAnswer, "grade"> {
@@ -131,7 +131,7 @@ export function transferResults(rows: AttemptRow[]): TransferResult[] {
         seed,
         at: all.reduce((d, r) => (r.createdAt < d ? r.createdAt : d), all[0].createdAt),
         right: rs.filter((r) => r.correct).length,
-        automatic: rs.filter((r) => r.correct && r.ms !== null && r.ms <= QUICK_MS).length,
+        automatic: rs.filter((r) => r.correct && r.ms !== null && r.ms <= limitForItem(r.itemId)).length,
         total: rs.length,
         typicalMs: medianOf(rs.filter((r) => r.ms !== null).map((r) => r.ms!)),
         problemsRight: problems.filter((r) => r.correct).length,

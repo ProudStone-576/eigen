@@ -28,7 +28,7 @@ import {
 import { TEMPLATES, generate } from "@/lib/patterns/generators";
 import { PROBLEMS, PROBLEM_VARIANTS, checkNumber, makeProblem, parseAnswer } from "@/lib/patterns/problems";
 import { FIGURES, drawFigure } from "@/lib/patterns/figures";
-import { fitToExam, applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
+import { quickLimit, fitToExam, applyPattern, FRESH_PATTERN, isAutomatic, isPatternDue, QUICK_MS, subjectsNeeded, type PatternEvent, type PatternState } from "@/lib/patterns/rules";
 import { describeChanges, updateMessage } from "@/lib/patterns/report";
 
 const plain = (t: string) => !/[$\t\n\r]/.test(t);
@@ -155,6 +155,22 @@ describe("pattern ladder", () => {
     const everydayOnly = run([spot(true, 1000, "Everyday|e.a.0"), spot(true, 1000, "Everyday|e.a.1"), spot(true, 1000, "Everyday|e.a.2")], 1);
     expect(everydayOnly.status).toBe("SOLID");
     expect(run([spot(true, 1000, "Everyday|e.a.0"), spot(true, 1000, "Everyday|e.a.0"), spot(true, 1000, "Everyday|e.a.0")], 1).status).not.toBe("SOLID");
+  });
+
+  it("scales the 'fast' limit with the example's length, so it measures recognition rather than reading", () => {
+    expect(quickLimit("A short one.")).toBe(QUICK_MS);
+    const thirty = Array.from({ length: 30 }, () => "word").join(" ");
+    expect(quickLimit(thirty)).toBe(2000 + 220 * 30);
+    expect(quickLimit(thirty, true)).toBe(2000 + 220 * 30 + 1500);
+    expect(quickLimit(Array.from({ length: 200 }, () => "w").join(" "))).toBe(12_000);
+    // 6 s on a long example counts as fast; on a short one it doesn't.
+    const ev = (limitMs: number): PatternEvent => ({ type: "spot", correct: true, ms: 6000, key: "Everyday|g.a.0.1", chosen: "x", day: "2026-12-01", limitMs });
+    expect(applyPattern(FRESH_PATTERN, ev(8600), 3, now).automaticIn).toHaveLength(1);
+    expect(applyPattern(FRESH_PATTERN, ev(QUICK_MS), 3, now).automaticIn).toHaveLength(0);
+    const g = gradeItem("spot~e~weighted-average~0~abc", "weighted-average", 1000);
+    if ("error" in g || g.grade.kind !== "spot") throw new Error("not a spot item");
+    expect(g.grade.limitMs).toBe(quickLimit(patternById.get("weighted-average")!.examples[0]));
+    expect(g.effects[0].event).toMatchObject({ limitMs: g.grade.limitMs });
   });
 
   it("doesn't count slow answers towards automatic", () => {
@@ -423,7 +439,7 @@ describe("spot-the-pattern drill", () => {
   it("records the subject an item counts for", () => {
     const g = gradeItem("spot~e~weighted-average~0~abc", "weighted-average", 1200);
     if ("error" in g) throw new Error(g.error);
-    expect(g.effects).toEqual([{ pattern: "weighted-average", event: { type: "spot", correct: true, ms: 1200, key: `${EVERYDAY}|e.weighted-average.0`, chosen: "weighted-average" } }]);
+    expect(g.effects).toEqual([{ pattern: "weighted-average", event: { type: "spot", correct: true, ms: 1200, key: `${EVERYDAY}|e.weighted-average.0`, chosen: "weighted-average", limitMs: expect.any(Number) } }]);
     const node = allNodes.find((n) => PATTERN_TAGS[n.id][0] === "weighted-average")!;
     const track = course.units.find((u) => u.nodes.includes(node))!.track;
     const s = gradeItem(`spot~s~${node.id}~abc`, "weighted-average", 1200);

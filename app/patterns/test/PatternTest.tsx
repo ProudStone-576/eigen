@@ -104,7 +104,7 @@ export function PatternTest({ quickMs }: { quickMs: number }) {
       <div className="space-y-4 border-t border-[var(--fg)] pt-5">
         <ul className="list-disc space-y-1 pl-5 text-[var(--muted)]">
           <li>{items.length} questions, one at a time. Name the big pattern under each situation; the last few are problems to solve, with no pattern named.</li>
-          <li>No feedback until the end. Go with your first instinct: right in under {quickMs / 1000} seconds counts as automatic.</li>
+          <li>No feedback until the end. Go with your first instinct: a fast right answer (about {quickMs / 1000} seconds for a short situation, a little longer for long ones) counts as automatic.</li>
           <li>Keys 1 to 4 pick an answer. Your answer is final once picked.</li>
         </ul>
         <button
@@ -184,7 +184,7 @@ export function PatternTest({ quickMs }: { quickMs: number }) {
           {r.right} of {r.total} right
         </p>
         <p className="mt-1 text-[var(--muted)]">
-          {r.automatic} automatic (right in under {quickMs / 1000} s)
+          {r.automatic} automatic (right and fast)
           {r.problems.total > 0 && ` · ${r.problems.right} of ${r.problems.total} problems solved without being told the pattern`}
         </p>
         {!r.saved && <p className="mt-2 text-sm text-[var(--muted)]">Results aren&rsquo;t being saved on this site yet.</p>}

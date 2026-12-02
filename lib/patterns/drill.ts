@@ -16,15 +16,16 @@ import { allNodes, course, getNode } from "@/lib/content";
 import { sectionNumber } from "@/lib/content/numbering";
 import { areNear, patternById, PATTERNS, type Pattern } from "./catalogue";
 import { hash, rng, shuffle } from "./random";
+import { QUICK_MS } from "./rules";
 import { generate, TEMPLATES, VARIANTS } from "./generators";
 import { checkNumber, makeProblem, PROBLEM_VARIANTS, PROBLEMS } from "./problems";
 import { drawFigure, FIGURE_VARIANTS, FIGURES } from "./figures";
 import { CONTRAST_PAIRS } from "./contrast";
-import { FRESH_PATTERN, isPatternDue, itemsIn, subjectsIn, type PatternEvent, type PatternState } from "./rules";
+import { FRESH_PATTERN, isPatternDue, itemsIn, quickLimit, subjectsIn, type PatternEvent, type PatternState } from "./rules";
 import { patternsOf, PATTERN_TAGS } from "./tags";
 import { TRANSFER_EXAMPLES } from "./transfer";
 
-export { QUICK_MS } from "./rules";
+export { QUICK_MS, quickLimit } from "./rules";
 
 export const DRILL_SIZE = 20;
 export const TRANSFER_SIZE = 20;
@@ -62,6 +63,8 @@ export type SpotGrade = {
   seeAlso: { id: string; number: string; title: string }[];
   /** After a wrong pick: why the chosen pattern doesn't fit, and what this example is about. */
   whyNot: string | null;
+  /** The time limit (ms) for this answer to count as automatic, scaled to the example's length. */
+  limitMs: number;
 };
 
 export type CompareGrade = {
@@ -671,8 +674,10 @@ export function gradeItem(itemId: string, optionId: string, ms: number): Graded 
   const exclude = source.kind === "s" ? source.nodeId : null;
   const where = sectionsWith(answerId).filter((s) => s.id !== exclude);
   const seeAlso = [...where.filter((s) => s.main), ...where.filter((s) => !s.main)].slice(0, 3).map(({ id, number, title }) => ({ id, number, title }));
+  const limitMs = quickLimit(textOf(source), source.kind === "v");
   const grade: SpotGrade = {
     kind: "spot",
+    limitMs,
     correct,
     answer: ref(answerId),
     also: source.kind === "s" ? patternsOf(source.nodeId).slice(1).map((p) => ({ id: p, name: patternById.get(p)!.name })) : [],
@@ -685,7 +690,7 @@ export function gradeItem(itemId: string, optionId: string, ms: number): Graded 
   };
   if (source.kind === "t") return { grade, effects: [], from: "transfer" };
   const time = Number.isFinite(ms) ? Math.max(0, ms) : Infinity;
-  return { grade, effects: [{ pattern: answerId, event: { type: "spot", correct, ms: time, key: itemKey(source), chosen: optionId } }], from: "drill" };
+  return { grade, effects: [{ pattern: answerId, event: { type: "spot", correct, ms: time, key: itemKey(source), chosen: optionId, limitMs } }], from: "drill" };
 }
 
 // ---------- "find it in real life" ----------
@@ -720,4 +725,11 @@ export function retryItem(itemId: string, patternId: string): SpotItem | null {
   if (!pattern || !templates?.length || !seed) return null;
   const r = rng(`retry~${itemId}`);
   return render({ kind: "g", pattern, template: Math.floor(r() * templates.length), variant: Math.floor(r() * VARIANTS) }, seed);
+}
+
+/** The "automatic" time limit for a naming item, from its id (QUICK_MS if it can't be read). */
+export function limitForItem(itemId: string): number {
+  const parsed = parse(itemId);
+  if (!parsed || parsed.source.kind === "c" || parsed.source.kind === "x" || parsed.source.kind === "a") return QUICK_MS;
+  return quickLimit(textOf(parsed.source), parsed.source.kind === "v");
 }

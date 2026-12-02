@@ -46,7 +46,7 @@ comes back later in the same drill), and explanations for wrong picks.
 
 ## Do later
 
-11. **Fairer 5-second rule** (Moderate). The clock partly measures reading speed. Scale the limit by
+11. **[Done, length part] Fairer 5-second rule** (Moderate). Comparing to each student's own speed is still to do. The clock partly measures reading speed. Scale the limit by
     item length, or compare to each student's own speed. Use speed to set review dates.
 12. **Protect sleep and soften streaks** (Strong for sleep). No late-night nudges; start the app's day
     around 4 a.m., not midnight; let a streak survive a missed day (freeze days or weekly targets).
